@@ -47,16 +47,22 @@ class OfflineWatcherService : Service() {
     /** Unregistered in onDestroy; null whenever we are not registered. */
     private var screenReceiver: BroadcastReceiver? = null
     private var shutdownReceiver: BroadcastReceiver? = null
+    private var sleepSourceReceiver: BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!running) {
             running = true
+            night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
             TetherOffload.keepOff(this)
             registerScreenOnWatcher()
             registerShutdownWatcher()
+            registerSleepSourceWatcher()
+            CoverWatch.start(this)
             EinkAppWatcher.start(this)
+            BackgroundGuard.start(this)
             OfflineExtras.guardCamera(this)
             // Sync to the real position first.
             Sysfs.onIo { onFlipped(OfflineSwitch.engaged()) }
@@ -76,15 +82,27 @@ class OfflineWatcherService : Service() {
                 val pkg = EinkAppWatcher.topNow() ?: EinkAppWatcher.foreground
                 // Kompakt: invert is off while locked and back for the app in front on unlock.
                 AppInvert.apply(context, if (locked || intent.action == Intent.ACTION_SCREEN_OFF) null else pkg)
+                // Kompakt: a lock in a reading app keeps its page; the sleep screen's picture comes back at the wake.
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> SleepImage.screenOff(context)
+                    Intent.ACTION_SCREEN_ON -> Sysfs.onIo { SleepImage.screenOn(context) }
+                }
+                // SpeedGuard: the sleep clean counts five minutes from the screen going off.
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> BackgroundGuard.screenOff()
+                    Intent.ACTION_SCREEN_ON -> BackgroundGuard.screenOn()
+                }
+                // E-reader mode: woken onto the lock screen, the next lock does not keep it; unlocked, it keeps the page again.
+                if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT) {
+                    Sysfs.onIo { SleepImage.syncDefer(context) }
+                }
+                // Kompakt: the sleep app hears of every unlock, for pictures that change on one.
+                if (intent.action == Intent.ACTION_SCREEN_OFF) unlockTold = false
+                if (intent.action == Intent.ACTION_USER_PRESENT) tellUnlocked(context)
                 if (intent.action != Intent.ACTION_SCREEN_ON &&
                     intent.action != Intent.ACTION_USER_PRESENT) return
                 // Kompakt: a fingerprint unlock sends USER_PRESENT before SCREEN_ON, so both ask where we are.
-                val mode = if (!locked && pkg != null && Prefs.perAppEnabled(context))
-                    Prefs.appMode(context, pkg) else Prefs.mode(context)
-                Log.i(Sysfs.TAG, "eink: ${intent.action?.substringAfterLast('.')} locked=$locked front=$pkg -> $mode")
-                Eink.usePattern(context, if (locked) null else pkg)
-                // setMode already hops to the IO thread.
-                Eink.setMode(mode)
+                applyFrontMode(context, intent.action?.substringAfterLast('.') ?: "?", locked, pkg)
             }
         }
         screenReceiver = r
@@ -93,7 +111,53 @@ class OfflineWatcherService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
         })
+        // Kompakt: not every unlock sends USER_PRESENT; WindowManager's own lock state always changes.
+        // Needs SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE, granted to the copy in the system image.
+        try {
+            getSystemService(KeyguardManager::class.java)?.addKeyguardLockedStateListener(mainExecutor) { locked ->
+                // Locked: nothing. The keep switch must not move while the screen goes off;
+                // SCREEN_ON sets the lock screen's mode and turns the keep off.
+                if (!locked) onUnlocked()
+            }
+        } catch (t: Throwable) {
+            Log.w(Sysfs.TAG, "eink: no lock state listener (${t.javaClass.simpleName}); unlocks follow USER_PRESENT")
+        }
         FingerScroll.sync(this)
+    }
+
+    /** The lock screen went away: the app in front gets its mode, its invert and the keep switch. Main thread. */
+    private fun onUnlocked() {
+        val pkg = EinkAppWatcher.topNow() ?: EinkAppWatcher.foreground
+        AppInvert.apply(this, pkg)
+        Sysfs.onIo { SleepImage.syncDefer(this) }
+        applyFrontMode(this, "unlocked", false, pkg, skipUnchanged = true)
+        tellUnlocked(this)
+        // Not there at boot until the first unlock.
+        CoverWatch.start(this)
+    }
+
+    /** Told since the screen last went off; main thread only. */
+    private var unlockTold = false
+
+    /** Once per unlock, from the listener or USER_PRESENT, whichever comes first. */
+    private fun tellUnlocked(context: Context) {
+        if (unlockTold) return
+        unlockTold = true
+        SleepImage.app(context)?.let {
+            context.sendBroadcast(Intent(SleepImage.ACTION_UNLOCKED).setPackage(it))
+        }
+    }
+
+    /** The mode for the lock screen (the device's) or for the app in front (its own). */
+    private fun applyFrontMode(context: Context, why: String, locked: Boolean, pkg: String?,
+                               skipUnchanged: Boolean = false) {
+        val mode = if (!locked && pkg != null && Prefs.perAppEnabled(context))
+            Prefs.appMode(context, pkg) else Prefs.mode(context)
+        if (skipUnchanged && mode == Eink.applied) return
+        Log.i(Sysfs.TAG, "eink: $why locked=$locked front=$pkg -> $mode")
+        Eink.usePattern(context, if (locked) null else pkg)
+        // setMode already hops to the IO thread.
+        Eink.setMode(mode)
     }
 
     /** Kompakt: power both SIMs down at shutdown, as MuditaOS 1.6.1 does, so every boot starts with a locked SIM. */
@@ -109,6 +173,22 @@ class OfflineWatcherService : Service() {
         }
         shutdownReceiver = r
         registerReceiver(r, IntentFilter(Intent.ACTION_SHUTDOWN))
+    }
+
+    /** The sleep app was removed: Kompakt Sleep, or the phone's own picture, is back at once. */
+    private fun registerSleepSourceWatcher() {
+        if (sleepSourceReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+                val gone = intent.data?.schemeSpecificPart ?: return
+                if (SleepImage.storedApp(context) != gone) return
+                Log.i(SleepScreenProvider.TAG, "sleep app $gone removed")
+                Sysfs.onIo { SleepImage.setApp(context, null) }
+            }
+        }
+        sleepSourceReceiver = r
+        registerReceiver(r, IntentFilter(Intent.ACTION_PACKAGE_REMOVED).apply { addDataScheme("package") })
     }
 
     private fun simsDown(c: Context) {
@@ -129,11 +209,28 @@ class OfflineWatcherService : Service() {
         if (!done.await(SHUTDOWN_SIM_TIMEOUT_S, TimeUnit.SECONDS)) Log.w(Sysfs.TAG, "shutdown: SIM power down timed out")
     }
 
+    /** Dark mode as last seen; null before the first configuration. */
+    private var night: Boolean? = null
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val now = (newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        // The sleep app's picture (AOD 2.0) is in the old theme until its next update: draw it now.
+        if (night != null && night != now) {
+            SleepImage.app(this)?.let { sendBroadcast(Intent(SleepImage.ACTION_REDRAW).setPackage(it)) }
+        }
+        night = now
+    }
+
     override fun onDestroy() {
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null
         shutdownReceiver?.let { runCatching { unregisterReceiver(it) } }
         shutdownReceiver = null
+        sleepSourceReceiver?.let { runCatching { unregisterReceiver(it) } }
+        sleepSourceReceiver = null
+        CoverWatch.stop()
         FingerScroll.stop()
         TetherOffload.stop(this)
         running = false
@@ -229,6 +326,8 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             context.startService(Intent(context, OfflineWatcherService::class.java))
+            Sysfs.onIo { PaperWallpaper.restoreOnce(context.applicationContext) }
+            grantSleepDefaultsOnce(context)
             context.startService(
                 Intent(context, com.kompakt.service.link.LinkService::class.java))
             return
@@ -244,6 +343,8 @@ class BootReceiver : BroadcastReceiver() {
         dropOldWatcher(context)
         ensureUncertifiedNoticeEnabled(context)
         grantLauncherDefaultsOnce(context)
+        grantSleepDefaultsOnce(context)
+        Sysfs.onIo { PaperWallpaper.restoreOnce(context.applicationContext) }
         LedMigration.run(context)
         // A curve saved in the steps of the old front light map would be near dark on kernel 0041's map.
         LightCurve.migrate(context)

@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 22:30:00 +0200
+Subject: [PATCH] Kompakt: reading apps stay on the sleep screen
+
+E-reader mode. The e-ink driver keeps the page on the glass at a power-down
+while its switch /sys/einkinfo/sleep_image_keep is 1 (kernel 0052). The
+Kompakt app sets it while a reading app is in front and the phone is
+unlocked. KompaktAodCapture reads the switch as a lock starts: when the
+driver will keep the page, the sleep screen is not drawn until the wake. The
+AOD's request, ticks and content repaints write nothing, and beforeOff lets
+the display go at once. A lock from the lock screen reads 0 and draws the
+sleep screen as usual.
+
+With Kompakt Sleep's "Book cover" choice for KOReader the app puts the cover
+on the node instead and sets Settings.Secure kompakt_reader_cover_lock; the
+driver paints the node at the power-down, and the AOD stays out of it the
+same way.
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java b/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java
+--- a/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java
+@@ -77,6 +77,14 @@
+     private ViewTreeObserver mObserved;
+     // The lock screen wallpaper at the panel's size, and the wallpaper ids it was made from.
+     private volatile Bitmap mWallpaper;
++    // The driver's keep switch (E-reader mode): the Kompakt app sets it while a reading app is in
++    // front and the phone is unlocked; the power-down then leaves the page on the glass.
++    private static final String KEEP_NODE = "/sys/einkinfo/sleep_image_keep";
++    // Settings.Secure, 1 while a lock would show a book's cover (E-reader mode): the Kompakt app has
++    // put the cover on the node and the driver paints it, so the AOD must not draw over it.
++    private static final String KEY_COVER_LOCK = "kompakt_reader_cover_lock";
++    // This lock keeps the page, or shows the cover: nothing is drawn for the sleep screen until the wake.
++    private volatile boolean mReaderLock;
+     private long mWallpaperKey = Long.MIN_VALUE;
+ 
+     private final Runnable mCapture = this::capture;
+@@ -147,7 +155,7 @@
+      */
+     public static void beforeOff(Runnable then) {
+         final KompaktAodCapture capture = sInstance;
+-        if (capture == null || capture.mFirstSent) {
++        if (capture == null || capture.mFirstSent || capture.mReaderLock) {
+             then.run();
+             return;
+         }
+@@ -191,7 +199,7 @@
+      * follows. The display is off, so nothing is drawn and only the layout tells. Main thread.
+      */
+     public void contentChanged(View shade) {
+-        if (!mFirstSent || mMain.hasCallbacks(mCapture)) return;
++        if (mReaderLock || !mFirstSent || mMain.hasCallbacks(mCapture)) return;
+         final long now = SystemClock.uptimeMillis();
+         if (now < mQuietUntil) return;
+         if (Settings.Secure.getIntForUser(mContext.getContentResolver(), KEY_REFRESH, 0,
+@@ -207,6 +215,10 @@
+ 
+     /** The shade was asked to lay out for the AOD: its picture follows. Main thread. */
+     public void request(View shade) {
++        if (mReaderLock) {
++            mFirstSent = true;
++            return;
++        }
+         // The window's root: with the scene container the AOD is drawn there, not in the legacy shade.
+         mRoot = shade.getRootView();
+         mQuietUntil = SystemClock.uptimeMillis() + TICK_QUIET_MS;
+@@ -223,6 +235,10 @@
+ 
+     private void capture() {
+         unobserve();
++        if (mReaderLock) {
++            firstDone();
++            return;
++        }
+         mLastCapture = SystemClock.uptimeMillis();
+         final View root = mRoot;
+         if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) {
+@@ -306,4 +322,35 @@
+             dump.recycle();
+         }
+     }
++
++    /**
++     * A lock starts. When the driver keeps the page (KEEP_NODE reads 1) or paints a book's cover
++     * (KEY_COVER_LOCK is 1), the sleep screen is not drawn: no AOD picture, no ticks, and
++     * beforeOff lets the display go at once. Main thread.
++     */
++    public static void goingToSleep() {
++        final KompaktAodCapture capture = sInstance;
++        if (capture == null) return;
++        capture.mReaderLock = keepArmed() || coverArmed(capture.mContext);
++        if (capture.mReaderLock) capture.mMain.removeCallbacks(capture.mCapture);
++    }
++
++    /** The wake: the next lock decides again. */
++    public static void wakingUp() {
++        final KompaktAodCapture capture = sInstance;
++        if (capture != null) capture.mReaderLock = false;
++    }
++
++    private static boolean keepArmed() {
++        try (java.io.FileInputStream in = new java.io.FileInputStream(KEEP_NODE)) {
++            return in.read() == '1';
++        } catch (IOException e) {
++            return false;
++        }
++    }
++
++    private static boolean coverArmed(Context context) {
++        return Settings.Secure.getIntForUser(context.getContentResolver(), KEY_COVER_LOCK, 0,
++                ActivityManager.getCurrentUser()) == 1;
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java
+@@ -116,11 +116,14 @@
+                 @Override
+                 public void onStartedGoingToSleep(int why) {
+                     // Kompakt: the AOD is the sleep screen now, and the driver clears before it paints that.
++                    // Kompakt: locked in a reading app, its page is the sleep screen instead.
++                    com.android.systemui.doze.KompaktAodCapture.goingToSleep();
+                 }
+ 
+                 @Override
+                 public void onStartedWakingUp() {
+                     writeEinkLockClear("0");
++                    com.android.systemui.doze.KompaktAodCapture.wakingUp();
+                 }
+ 
+                 @Override

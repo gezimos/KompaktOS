@@ -1,0 +1,137 @@
+From b25d72c56c072889038a4239fd3fcb578cb7b10a Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 17:49:17 +0200
+Subject: [PATCH] Kompakt: a dead fingerprint HAL no longer restarts Android
+
+FingerprintUpdateActiveUserClient checks the HIDL daemon for null and
+then calls setActiveGroup, which fetched the daemon a second time. A
+fingerprint HAL that keeps crashing dies between the two, the second
+fetch is null, and the NullPointerException on the FingerprintHandler
+thread kills system_server.
+
+Every call in the adapter now takes the daemon once and throws a
+RemoteException when it is gone; the clients already handle that by
+finishing with an error.
+---
+ .../hidl/HidlToAidlSessionAdapter.java        | 40 ++++++++++++-------
+ 1 file changed, 25 insertions(+), 15 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSessionAdapter.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSessionAdapter.java
+index 671bd87..3520fff 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSessionAdapter.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSessionAdapter.java
+@@ -65,58 +65,58 @@ public class HidlToAidlSessionAdapter implements ISession {
+ 
+     @Override
+     public void generateChallenge() throws RemoteException {
+-        long challenge = mSession.get().preEnroll();
++        long challenge = session().preEnroll();
+         mHidlToAidlCallbackConverter.onChallengeGenerated(challenge);
+     }
+ 
+     @Override
+     public void revokeChallenge(long challenge) throws RemoteException {
+-        mSession.get().postEnroll();
++        session().postEnroll();
+         mHidlToAidlCallbackConverter.onChallengeRevoked(0L);
+     }
+ 
+     @Override
+     public ICancellationSignal enroll(HardwareAuthToken hat) throws RemoteException {
+-        mSession.get().enroll(HardwareAuthTokenUtils.toByteArray(hat), mUserId,
++        session().enroll(HardwareAuthTokenUtils.toByteArray(hat), mUserId,
+                 ENROLL_TIMEOUT_SEC);
+         return new Cancellation();
+     }
+ 
+     @Override
+     public ICancellationSignal authenticate(long operationId) throws RemoteException {
+-        mSession.get().authenticate(operationId, mUserId);
++        session().authenticate(operationId, mUserId);
+         return new Cancellation();
+     }
+ 
+     @Override
+     public ICancellationSignal detectInteraction() throws RemoteException {
+-        mSession.get().authenticate(0, mUserId);
++        session().authenticate(0, mUserId);
+         return new Cancellation();
+     }
+ 
+     @Override
+     public void enumerateEnrollments() throws RemoteException {
+-        mSession.get().enumerate();
++        session().enumerate();
+     }
+ 
+     @Override
+     public void removeEnrollments(int[] enrollmentIds) throws RemoteException {
+         if (enrollmentIds.length > 1) {
+-            mSession.get().remove(mUserId, 0);
++            session().remove(mUserId, 0);
+         } else {
+-            mSession.get().remove(mUserId, enrollmentIds[0]);
++            session().remove(mUserId, enrollmentIds[0]);
+         }
+     }
+ 
+     @Override
+     public void onPointerDown(int pointerId, int x, int y, float minor, float major)
+             throws RemoteException {
+-        UdfpsHelper.onFingerDown(mSession.get(), x, y, minor, major);
++        UdfpsHelper.onFingerDown(session(), x, y, minor, major);
+     }
+ 
+     @Override
+     public void onPointerUp(int pointerId) throws RemoteException {
+-        UdfpsHelper.onFingerUp(mSession.get());
++        UdfpsHelper.onFingerUp(session());
+     }
+ 
+     @Override
+@@ -213,19 +213,29 @@ public class HidlToAidlSessionAdapter implements ISession {
+         return mSession.get();
+     }
+ 
++    // Kompakt: a HAL that died since the caller's null check is a RemoteException, not an NPE in system_server.
++    private IBiometricsFingerprint session() throws RemoteException {
++        final IBiometricsFingerprint session = mSession.get();
++        if (session == null) {
++            throw new RemoteException("Fingerprint HAL not available");
++        }
++        return session;
++    }
++
+     public long getAuthenticatorIdForUpdateClient() throws RemoteException {
+-        return mSession.get().getAuthenticatorId();
++        return session().getAuthenticatorId();
+     }
+ 
+     public void setActiveGroup(int userId, String absolutePath) throws RemoteException {
+-        mSession.get().setActiveGroup(userId, absolutePath);
++        session().setActiveGroup(userId, absolutePath);
+     }
+ 
+     private void setCallback(AidlResponseHandler aidlResponseHandler) {
+         mHidlToAidlCallbackConverter = new HidlToAidlCallbackConverter(aidlResponseHandler);
+         try {
+-            if (mSession.get() != null) {
+-                long halId = mSession.get().setNotify(mHidlToAidlCallbackConverter);
++            final IBiometricsFingerprint session = mSession.get();
++            if (session != null) {
++                long halId = session.setNotify(mHidlToAidlCallbackConverter);
+                 Slog.d(TAG, "Fingerprint HAL ready, HAL ID: " + halId);
+                 if (halId == 0) {
+                     Slog.d(TAG, "Unable to set HIDL callback.");
+@@ -244,7 +254,7 @@ public class HidlToAidlSessionAdapter implements ISession {
+         @Override
+         public void cancel() throws RemoteException {
+             try {
+-                mSession.get().cancel();
++                session().cancel();
+             } catch (RemoteException e) {
+                 Slog.e(TAG, "Remote exception when requesting cancel", e);
+             }
+-- 
+2.56.0
+

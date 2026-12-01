@@ -1,0 +1,11 @@
+// Kompakt: EinkTest: fixed e-ink test sequences for measuring ghosting and contrast.
+// A development tool: installed with adb, never in PRODUCT_PACKAGES.
+android_app {
+    name: "EinkTest",
+    srcs: ["src/**/*.kt"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    optimize: {
+        enabled: false,
+    },
+}

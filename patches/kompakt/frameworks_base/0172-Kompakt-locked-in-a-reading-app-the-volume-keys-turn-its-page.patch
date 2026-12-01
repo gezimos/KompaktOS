@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 24 Nov 2026 21:00:00 +0200
+Subject: [PATCH] Kompakt: locked in a reading app, the volume keys turn its
+ page
+
+E-reader mode keeps a reading app's page on the glass when the phone locks. The Kompakt app sets kompakt_reader_keys (Settings.Secure) while that lock would keep the page of an app that turns pages for it. Then, with the display off or dozing, no music playing and no call ringing or in progress, a volume key goes to the Kompakt app (com.kompakt.service.action.READER_KEY, with the key code) instead of to the volume. The phone does not wake: the app turns its page off screen and the Kompakt app paints it on the sleeping panel. Down, repeats and up are all taken; only the first down is sent, under a one second wake lock.
+---
+ .../android/server/policy/PhoneWindowManager.java | 48 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 71b0ec33a1a7..392f1a09ca9d 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -709,6 +709,9 @@
+     private boolean mKompaktRecentsLongPressQs;
+     // Kompakt: the notification shade has focus on the default display, so it is open.
+     private volatile boolean mKompaktShadeFocused;
++    // Kompakt: a lock keeps a reading app's page that the volume keys turn (the Kompakt app sets it).
++    private volatile boolean mKompaktReaderKeys;
++    private PowerManager.WakeLock mKompaktReaderWakeLock;
+     private Action mEdgeLongSwipeAction;
+ 
+     // support for activating the lock screen while the screen is on
+@@ -1057,6 +1060,8 @@
+                     UserHandle.USER_ALL);
+             resolver.registerContentObserver(Settings.Secure.getUriFor(
+                     "kompakt_recents_long_press_qs"), false, this, UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.Secure.getUriFor(
++                    "kompakt_reader_keys"), false, this, UserHandle.USER_ALL);
+             resolver.registerContentObserver(LineageSettings.System.getUriFor(
+                     LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION), false, this,
+                     UserHandle.USER_ALL);
+@@ -2249,6 +2254,39 @@
+             }
+         }
+         dismissKeyboardShortcutsMenu();
++    }
++
++    /**
++     * Kompakt: the screen went off in a reading app whose page E-reader mode keeps on the glass
++     * (kompakt_reader_keys), and no music plays: a volume key goes to the Kompakt app, which has
++     * the app turn its page and paints it on the sleeping panel. The phone stays asleep. Down,
++     * repeats and up are all taken; the first down is sent.
++     */
++    private boolean kompaktReaderKey(KeyEvent event, boolean interactive) {
++        final int keyCode = event.getKeyCode();
++        if (interactive || !mKompaktReaderKeys
++                || (keyCode != KeyEvent.KEYCODE_VOLUME_UP
++                        && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN)) {
++            return false;
++        }
++        final AudioManager audio = mContext.getSystemService(AudioManager.class);
++        if (audio != null && (audio.isMusicActive()
++                || audio.getMode() != AudioManager.MODE_NORMAL)) {
++            return false;
++        }
++        final TelecomManager telecom = getTelecommService();
++        if (telecom != null && (telecom.isInCall() || telecom.isRinging())) {
++            return false;
++        }
++        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
++            mKompaktReaderWakeLock.acquire(1000);
++            final Intent intent = new Intent("com.kompakt.service.action.READER_KEY")
++                    .setPackage("com.kompakt.service")
++                    .putExtra("keycode", keyCode)
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++            mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
++        }
++        return true;
+     }
+ 
+     /** Kompakt: open quick settings, or close the shade when it is already open. */
+@@ -2720,6 +2758,8 @@
+         mPowerManager = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
+         mBroadcastWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mBroadcastWakeLock");
++        mKompaktReaderWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                "PhoneWindowManager.mKompaktReaderWakeLock");
+         mPowerKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mPowerKeyWakeLock");
+         mLidKeyboardAccessibility = mContext.getResources().getInteger(
+@@ -3399,6 +3439,8 @@
+                 mAppSwitchLongPressAction);
+         mKompaktRecentsLongPressQs = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) != 0;
++        mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,
++                "kompakt_reader_keys", 0, UserHandle.USER_CURRENT) != 0;
+ 
+         mEdgeLongSwipeAction = Action.fromSettings(resolver,
+                 LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION,
+@@ -5351,6 +5393,12 @@
+                         break;
+                     }
+                 }
++                // Kompakt: locked in a reading app with its page kept, the key turns the page.
++                // After a ringing call and a call in progress; the display may be off or dozing.
++                if (kompaktReaderKey(event, interactive)) {
++                    result &= ~ACTION_PASS_TO_USER;
++                    break;
++                }
+                 if (mUseTvRouting || mHandleVolumeKeysInWM) {
+                     // Defer special key handlings to
+                     // {@link interceptKeyBeforeDispatching()}.
+-- 
+2.43.0
+

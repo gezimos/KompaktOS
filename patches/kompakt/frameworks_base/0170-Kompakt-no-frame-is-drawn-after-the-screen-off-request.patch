@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 22:40:00 +0200
+Subject: [PATCH] Kompakt: no frame is drawn after the screen-off request
+
+DisplayPowerController tells the policy the screen is turned off in the same
+pass in which it only starts to wait for the screen-off unblock. The
+display-off sleep token then hides the app, and the panel blanks 100 to 260 ms
+later. What SurfaceFlinger composes in between has no app in it: a black frame,
+which an e-ink panel draws and, in E-reader mode, keeps as the sleep screen.
+
+It writes 1 to /sys/einkinfo/kompakt_wf_hold before that report and 0 when the
+screen turns on again; the e-ink loader (kernel 0052) holds frames in between.
+Default display only. A refused write is logged once and tried again at the
+next change: vendor init opens the node at boot_completed, after the first
+screen state. Only a missing node stops the tries.
+---
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -2255,6 +2255,9 @@
+                 if (mReportedScreenStateToPolicy == REPORTED_TO_POLICY_SCREEN_ON
+                         || mReportedScreenStateToPolicy == REPORTED_TO_POLICY_UNREPORTED) {
+                     setReportedScreenState(REPORTED_TO_POLICY_SCREEN_TURNING_OFF);
++                    // Kompakt: the policy hears "turned off" below and hides the app, but the
++                    // panel blanks only after the unblock; nothing is drawn in between.
++                    kompaktHoldFrames(true);
+                     blockScreenOff();
+                     mWindowManagerPolicy.screenTurningOff(mDisplayId, mPendingScreenOffUnblocker);
+                 } else if (mPendingScreenOffUnblocker != null) {
+@@ -2304,6 +2307,7 @@
+                 || mReportedScreenStateToPolicy == REPORTED_TO_POLICY_UNREPORTED
+                 || kompaktFromDoze)) {
+             setReportedScreenState(REPORTED_TO_POLICY_SCREEN_TURNING_ON);
++            kompaktHoldFrames(false);
+             if (mPowerState.getColorFadeLevel() == 0.0f || kompaktFromDoze) {
+                 blockScreenOn();
+             } else {
+@@ -2324,6 +2328,27 @@
+                 && mPendingScreenOnUnblockerByDisplayOffload == null;
+     }
+
++    // Kompakt: the e-ink loader holds frames from the screen-off request (kernel 0052). A vendor
++    // image without the node is as before.
++    private static final String KOMPAKT_HOLD_NODE = "/sys/einkinfo/kompakt_wf_hold";
++    private boolean mKompaktHoldFailed;
++    private boolean mKompaktHoldLogged;
++
++    private void kompaktHoldFrames(boolean hold) {
++        if (mDisplayId != Display.DEFAULT_DISPLAY || mKompaktHoldFailed) return;
++        try (java.io.FileOutputStream out = new java.io.FileOutputStream(KOMPAKT_HOLD_NODE)) {
++            out.write(hold ? '1' : '0');
++        } catch (java.io.IOException e) {
++            // Vendor init opens the node at boot_completed, after the first screen state:
++            // only a missing node ends the tries.
++            if (!new java.io.File(KOMPAKT_HOLD_NODE).exists()) mKompaktHoldFailed = true;
++            if (!mKompaktHoldLogged) {
++                mKompaktHoldLogged = true;
++                Slog.w(mTag, "Kompakt: no e-ink frame hold (" + e.getMessage() + ")");
++            }
++        }
++    }
++
+     // Kompakt: the stock state change body, split out to run now or after the policy.
+     private void applyScreenStateLocked(int state, @Display.StateReason int reason) {
+         Trace.traceCounter(Trace.TRACE_TAG_POWER, "ScreenState", state);

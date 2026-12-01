@@ -1,0 +1,12 @@
+<resources>
+    <!-- As the Kompakt app: two inks, white paper in light mode, so dark status bar icons. -->
+    <style name="Theme.KompaktSleep" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#ffffffff</item>
+        <item name="android:navigationBarColor">#ffffffff</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

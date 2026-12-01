@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 24 Nov 2026 14:05:00 +0200
+Subject: [PATCH] Kompakt: restored or rebuilt quick settings keep two large
+ tiles
+
+SystemUI keeps the set of large tiles in quick_settings_prefs. When that set is missing while Settings already holds a tile list (a restore from backup after a reset, or SystemUI's data cleared), setInitialOrUpgradeLargeTiles took it as an upgrade from the old all-large panel and made every tile large. Both cases now write the default large set (Internet and Bluetooth, as on a new phone) and mark it as the default, so a later restore of the large set itself still replaces it. A set the user has chosen is never touched.
+---
+ .../panels/data/repository/QSPreferencesRepository.kt   | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/data/repository/QSPreferencesRepository.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/data/repository/QSPreferencesRepository.kt
+index aeb386a6805d..d7711e780357 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/data/repository/QSPreferencesRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/data/repository/QSPreferencesRepository.kt
+@@ -170,16 +170,18 @@ constructor(
+                         getBoolean(LARGE_TILES_DEFAULT_KEY, false) ||
+                             !contains(LARGE_TILES_SPECS_KEY)
+                     ) {
+-                        writeLargeTileSpecs(upgradePath.value)
+-                        logger.i("Tiles restored from backup set to large: ${upgradePath.value}")
+-                        setLargeTilesDefault(false)
++                        // Kompakt: restored tiles take the default sizes, not all large.
++                        writeLargeTileSpecs(defaultLargeTilesRepository.defaultLargeTiles)
++                        logger.i("Tiles restored from backup: large tiles set to default")
++                        setLargeTilesDefault(true)
+                     }
+                 }
+                 is TilesUpgradePath.ReadFromSettings -> {
+                     if (!contains(LARGE_TILES_SPECS_KEY)) {
+-                        writeLargeTileSpecs(upgradePath.value)
+-                        logger.i("Tiles read from settings set to large: ${upgradePath.value}")
+-                        setLargeTilesDefault(false)
++                        // Kompakt: as on a new phone, not all large.
++                        writeLargeTileSpecs(defaultLargeTilesRepository.defaultLargeTiles)
++                        logger.i("Tiles read from settings: large tiles set to default")
++                        setLargeTilesDefault(true)
+                     }
+                 }
+             }
+-- 
+2.43.0
+

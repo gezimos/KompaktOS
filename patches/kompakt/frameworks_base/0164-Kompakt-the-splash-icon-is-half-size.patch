@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:30:00 +0200
+Subject: [PATCH] Kompakt: the splash icon is half size
+
+Apps open with Android's splash screen again, so a tap shows at once.
+Its icon is 80dp instead of 160dp: less ink on the page and less to
+ghost when the app replaces it.
+---
+ core/res/res/values/dimens.xml | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/core/res/res/values/dimens.xml b/core/res/res/values/dimens.xml
+--- a/core/res/res/values/dimens.xml
++++ b/core/res/res/values/dimens.xml
+@@ -1250,7 +1250,8 @@
+     <dimen name="__removed_system_app_widget_internal_padding">16dp</dimen>
+
+     <!-- The width/height of the icon view on staring surface. -->
+-    <dimen name="starting_surface_icon_size">160dp</dimen>
++    <!-- Kompakt: half size, less ink to repaint and ghost. -->
++    <dimen name="starting_surface_icon_size">80dp</dimen>
+     <!-- The default width/height of the icon on the spec of adaptive icon drawable. -->
+     <dimen name="starting_surface_default_icon_size">108dp</dimen>
+
+--
+2.43.0

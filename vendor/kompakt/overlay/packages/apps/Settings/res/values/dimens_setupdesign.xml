@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: PIN, pattern and fingerprint screens (setupdesign GLIF) sized for a 4.3 inch
+     screen. An RRO, since a static overlay loses the h480dp value to setupdesign at link time.
+     On GApps Google's wizard sets these through KompaktGoogleSetupWizardOverlay. -->
+<resources>
+    <dimen name="sud_header_title_size">24sp</dimen>
+    <dimen name="sud_glif_header_title_size_material_you">24sp</dimen>
+    <dimen name="sud_glif_expressive_header_title_size">24sp</dimen>
+    <dimen name="sud_header_title_max_size_material_you">24sp</dimen>
+    <dimen name="sud_header_title_min_size_material_you">20sp</dimen>
+    <dimen name="sud_header_title_line_spacing_extra_material_you">2sp</dimen>
+</resources>

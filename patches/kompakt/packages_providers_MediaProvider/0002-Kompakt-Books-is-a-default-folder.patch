@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 15:00:00 +0300
+Subject: [PATCH] Kompakt: Books is a default folder
+
+The Kompakt is a reading phone, but Android has no folder for books.
+MediaProvider creates its default folders (Music, Documents,
+Audiobooks...) on every volume it attaches, and keeps apps from
+deleting or renaming them. Books joins that list, so internal storage
+and SD cards get it like Documents.
+
+The list is only walked once per volume, so a volume set up on an
+earlier build gets Books from a one-time step of its own.
+---
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1477,6 +1477,17 @@
+             editor.putInt(key, 1);
+             editor.commit();
+         }
++
++        // Kompakt: volumes set up before Books joined the list get it once as well.
++        final String booksKey = key + "_kompakt_books";
++        if (prefs.getInt(booksKey, 0) == 0) {
++            final File books = new File(volume.getPath(), "Books");
++            if (!books.exists()) {
++                books.mkdirs();
++                insertDirectory(db, books.getAbsolutePath());
++            }
++            prefs.edit().putInt(booksKey, 1).commit();
++        }
+     }
+ 
+     /**
+diff --git a/src/com/android/providers/media/util/FileUtils.java b/src/com/android/providers/media/util/FileUtils.java
+--- a/src/com/android/providers/media/util/FileUtils.java
++++ b/src/com/android/providers/media/util/FileUtils.java
+@@ -1091,7 +1091,9 @@
+                 Environment.DIRECTORY_DOWNLOADS,
+                 Environment.DIRECTORY_DCIM,
+                 Environment.DIRECTORY_DOCUMENTS,
+-                Environment.DIRECTORY_AUDIOBOOKS
++                Environment.DIRECTORY_AUDIOBOOKS,
++                // Kompakt: e-books get a folder of their own on every volume, beside Audiobooks.
++                "Books"
+         ));
+ 
+         if (SdkLevel.isAtLeastS()) {
+-- 
+2.43.0
+

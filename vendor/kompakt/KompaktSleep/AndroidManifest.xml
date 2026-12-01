@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- versionCode rises with every change, so an update installed outside the ROM wins. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kompakt.sleep"
+    android:versionCode="44"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
+
+    <!-- Makes this app a choice in the Kompakt app: Display, Sleep screen. -->
+    <uses-permission android:name="com.kompakt.permission.SET_SLEEP_SCREEN" />
+    <!-- The next picture is scheduled again after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- AOD 2.0: the next events (granted with the system image, as the cover is). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- AOD 2.0: its clock is drawn on the minute, which idle would otherwise delay. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- AOD 2.0: the weather from Mudita Weather, as Katapult reads it. -->
+    <uses-permission android:name="com.mudita.weather.PERMISSION_READ_WEATHER_DATA" />
+    <!-- Book cover: the cover KOReader saves to the shared storage (granted with the system image). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+    <queries>
+        <provider android:authorities="com.kompakt.sleepscreen" />
+        <!-- The close button in the title goes back to the Kompakt app. -->
+        <package android:name="com.kompakt.service" />
+        <!-- Other sleep apps, listed in the Sleep screen sheet and opened from it. -->
+        <intent>
+            <action android:name="com.kompakt.sleepscreen.action.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- AOD 2.0's weather: Mudita Weather, else Google's At a Glance widget. -->
+        <provider android:authorities="com.mudita.weather" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <!-- Book cover: KOReader's builds, for E-reader mode's choice. -->
+        <package android:name="org.koreader.launcher" />
+        <package android:name="org.koreader.launcher.fdroid" />
+        <package android:name="org.koreader.launcher.debug" />
+        <!-- The template's page, from the Sleep screen sheet's info button. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:theme="@style/Theme.KompaktSleep">
+
+        <!-- No launcher entry: the Kompakt app opens it through this action. -->
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="com.kompakt.sleepscreen.action.SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The alarm, and what drops it or moves the clock. Only the system and this app send these. -->
+        <receiver android:name=".core.TickReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- KompaktOS sends this to the sleep app on every unlock. Only the system may. -->
+        <receiver
+            android:name=".core.UnlockReceiver"
+            android:exported="true"
+            android:permission="android.permission.DEVICE_POWER">
+            <intent-filter>
+                <action android:name="com.kompakt.sleepscreen.action.UNLOCKED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- KompaktOS sends this when Static or Dynamic changes, or dark mode. Only the system may. -->
+        <receiver
+            android:name=".core.RedrawReceiver"
+            android:exported="true"
+            android:permission="android.permission.DEVICE_POWER">
+            <intent-filter>
+                <action android:name="com.kompakt.sleepscreen.action.REDRAW" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Book cover: KompaktOS sends this when KOReader writes its cover file. Only the system may. -->
+        <receiver
+            android:name=".core.CoverReceiver"
+            android:exported="true"
+            android:permission="android.permission.DEVICE_POWER">
+            <intent-filter>
+                <action android:name="com.kompakt.sleepscreen.action.COVER_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- AOD 2.0's notifications: the Kompakt app allows this listener once, at boot. -->
+        <service
+            android:name=".core.Notifications$Watcher"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

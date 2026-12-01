@@ -1,6 +1,7 @@
 package com.kompakt.service
 
 import android.app.AppOpsManager
+import android.appwidget.AppWidgetManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -62,6 +63,41 @@ fun grantLauncherDefaultsOnce(context: Context) {
         Settings.Secure.putInt(cr, GRANTS_KEY, GRANTS_VERSION)
     } catch (t: Throwable) {
         Log.w(Sysfs.TAG, "grants: marker write failed", t)
+    }
+}
+
+/** Kompakt Sleep: Kompakt AOD's notifications are on from the start, so its listener is allowed once. */
+private const val SLEEP_GRANTS_KEY = "kompakt_sleep_grants"
+private const val SLEEP_GRANTS_VERSION = 2
+private val SLEEP_LISTENER =
+    ComponentName("com.kompakt.sleep", "com.kompakt.sleep.core.Notifications\$Watcher")
+
+fun grantSleepDefaultsOnce(context: Context) {
+    val cr = context.contentResolver
+    val done = try {
+        Settings.Secure.getInt(cr, SLEEP_GRANTS_KEY, 0)
+    } catch (_: Throwable) {
+        0
+    }
+    if (done >= SLEEP_GRANTS_VERSION) return
+    try {
+        context.packageManager.getPackageUid(SLEEP_LISTENER.packageName, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        Log.i(Sysfs.TAG, "grants: ${SLEEP_LISTENER.packageName} not installed, skipped")
+        return
+    }
+    // Version 1: the listener. Never again: one the user turned off stays off.
+    if (done < 1) grantListener(context, SLEEP_LISTENER)
+    // Version 2: Kompakt AOD's weather is At a Glance, a widget it hosts out of sight: allowed here, not by a dialog.
+    if (done < 2) try {
+        AppWidgetManager.getInstance(context).setBindAppWidgetPermission(SLEEP_LISTENER.packageName, true)
+    } catch (t: Throwable) {
+        Log.w(Sysfs.TAG, "grants: widget binding for ${SLEEP_LISTENER.packageName} failed", t)
+    }
+    try {
+        Settings.Secure.putInt(cr, SLEEP_GRANTS_KEY, SLEEP_GRANTS_VERSION)
+    } catch (t: Throwable) {
+        Log.w(Sysfs.TAG, "grants: sleep marker write failed", t)
     }
 }
 

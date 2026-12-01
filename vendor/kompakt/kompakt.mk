@@ -45,6 +45,11 @@ PRODUCT_PRODUCT_PROPERTIES += dalvik.vm.heapgrowthlimit=192m
 # lmkd kills only for thrashing, low swap or stalls, not whenever free memory dips below
 # the high watermark; idle apps go to zram instead. See README.md.
 PRODUCT_SYSTEM_PROPERTIES += ro.lmk.lowmem_min_oom_score=1001
+# "Swap is low" means zram is nearly full, not that free memory is under a fifth of
+# zram's size: lz4 packs about 3:1 here. See README.md.
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.lmk.swap_compression_ratio=3 \
+    ro.lmk.relaxed_available_memory=true
 # Apps draw at the panel's own 60 fps, divisor 1; the Kompakt app's Frame rate row overrides it (frameworks_base 0130).
 PRODUCT_SYSTEM_PROPERTIES += persist.sys.kompakt.fps_divisor=1
 
@@ -61,6 +66,9 @@ PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += vendor/kompakt/overlay-static
 PRODUCT_PACKAGES += \
     Katapult \
     inkOS
+
+# The sleep screen's app; the Kompakt app's Display, Sleep screen row opens it.
+PRODUCT_PACKAGES += KompaktSleep
 
 # The chess engine of MuditaOS's Chess app.
 PRODUCT_PACKAGES += stockfish

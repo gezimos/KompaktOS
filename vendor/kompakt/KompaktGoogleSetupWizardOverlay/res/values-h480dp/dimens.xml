@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The wizard's own h480dp value would beat the bare one: the Kompakt is about 600dp tall. -->
+<resources>
+    <dimen name="sud_glif_expressive_header_title_size">24sp</dimen>
+</resources>

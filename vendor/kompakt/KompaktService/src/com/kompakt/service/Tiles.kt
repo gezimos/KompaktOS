@@ -102,22 +102,38 @@ object Prefs {
 
     private fun appKey(pkg: String) = "app_mode_" + pkg
 
-    /** The mode for one package: the user's explicit choice if there is one, otherwise the master. */
+    /** Reading apps start in Text, a mode of their own until the user picks another or the master one. */
+    val READERS = setOf("org.koreader.launcher", "org.koreader.launcher.fdroid", "org.koreader.launcher.debug",
+        "com.mudita.ereader", "com.amazon.kindle")
+    private const val READER_MODE = "text"
+
+    /** Stored for a reading app set to follow the master mode, since no value at all means Text. */
+    private const val FOLLOW = "follow"
+
+    /** The mode for one package: the user's explicit choice, else Text for a reading app, else the master. */
     fun appMode(c: Context, pkg: String): String {
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val explicit = p.getString(appKey(pkg), null)
-        return if (explicit != null && Eink.MODES.containsKey(explicit)) explicit
-               else mode(c)
+        return when {
+            explicit != null && Eink.MODES.containsKey(explicit) -> explicit
+            explicit == null && pkg in READERS -> READER_MODE
+            else -> mode(c)
+        }
     }
 
     /** Whether the package has a mode of its own, rather than following the master. */
-    fun appModeIsOwn(c: Context, pkg: String): Boolean =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(appKey(pkg), null)
-            ?.let { Eink.MODES.containsKey(it) } ?: false
+    fun appModeIsOwn(c: Context, pkg: String): Boolean {
+        val explicit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(appKey(pkg), null)
+        return if (explicit == null) pkg in READERS else Eink.MODES.containsKey(explicit)
+    }
 
     fun setAppMode(c: Context, pkg: String, v: String?) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
-            if (v == null) remove(appKey(pkg)) else putString(appKey(pkg), v)
+            when {
+                v != null -> putString(appKey(pkg), v)
+                pkg in READERS -> putString(appKey(pkg), FOLLOW)
+                else -> remove(appKey(pkg))
+            }
         }.apply()
 
     fun perAppEnabled(c: Context): Boolean =

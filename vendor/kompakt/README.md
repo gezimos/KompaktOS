@@ -55,6 +55,26 @@ comments in these files are short titles; the reasons behind them are here.
   kills to 7 (all "device is not responding"), Settings opened in 2.3 s seven
   seconds after the PIN, and zram held about 425 MB. Back out: delete the overlay
   integer and both properties.
+- **Memory** (1.4): `ro.lmk.swap_compression_ratio=3` and
+  `ro.lmk.relaxed_available_memory=true`. lmkd's free swap is
+  `min(SwapFree, (MemFree + inactive file) x ratio)` and the ratio defaults to 1,
+  so with the vendor's `swap_free_low_percentage=20` "swap is low" fired once
+  free memory plus inactive file cache was under 315 MB, with most of zram
+  empty. lz4 packs about 3.3:1 on this phone (1063 MB in 316 MB), so 3 is the
+  honest ratio; `relaxed_available_memory` also counts active file cache and
+  two thirds of anonymous memory as available. Together with
+  `lowmem_min_oom_score=1001` this is the Palm PVG100 port's "config G", where
+  the three only worked together. It ran on the test phone through
+  `persist.device_config.lmkd_native.*` from 2026-11-26, and every MGLRU and
+  cached-limit measurement was taken with it. Measured on 485 with kernel MGLRU
+  (42 apps, a video, a web page and Maps per round): raising
+  `swap_free_low_percentage` from 20 to 40 did not reduce swapping (1674 against
+  1908 MB out per round) and is not set; the cached-process limit does (16: 851
+  MB out, 2.7 s full stall; 32: 1690 MB, 4.6 s; Android 16's 1024: free swap
+  reached 0, 28 lmkd kills). The limit stays 32: Android halves it, so 16 would
+  keep only 8 recent apps. Lowering swappiness is not an option: Google runs zram phones at
+  100 or more, and this 4.19 kernel lacks the 5.8 fix for file-cache thrashing.
+  Back out: delete the two properties.
 - **Calls over 4G**: the three `persist.dbg` properties are what PHH Settings'
   "Force the presence of 4G Calling setting" writes. They make the 4G Calling
   switch appear for carriers the carrier config does not list. The user still
@@ -118,18 +138,76 @@ comments in these files are short titles; the reasons behind them are here.
 - **Skip unchanged modes**: writing `waveform_mode` re-sends the LUT and forces a
   full repaint, so switching between apps that share a mode must not write it.
 
-### Sleep image (`SleepImage.kt`)
+### Sleep screen (`SleepImage.kt`, `SleepScreenProvider.kt`)
 
-- An array inside meink.ko, exposed by our meink_loader as
-  `/sys/einkinfo/sleep_image`. It comes back from the vendor partition on every
-  boot, so BootReceiver writes ours again.
-- 480x800, 4 bytes a pixel, R = G = B with 0xff last, stored rotated 180 degrees.
-- Fitted on white, the panel's rest state; greyed with luma weights and
-  Floyd-Steinberg to 16 levels, since smooth 8 bit grey posterises into bands.
-- Written in one open from offset 0 to the end; the kernel replaces the picture
-  only when the last page arrives.
-- The picker uses ACTION_OPEN_DOCUMENT: the photo picker behind GET_CONTENT
-  serves a cached copy, so a replaced image comes back as the old one.
+- **The node.** An array inside meink.ko, exposed by our meink_loader as
+  `/sys/einkinfo/sleep_image`: 480x800, 4 bytes a pixel, R = G = B with 0xff
+  last, stored rotated 180 degrees. It comes back from the vendor partition on
+  every boot, so BootReceiver writes ours again. Written in one open from offset
+  0 to the end; the kernel replaces the picture only when the last page arrives.
+- **The sleep app draws it.** The Kompakt app keeps one row, Display, Sleep
+  screen: a sheet of the apps that request `com.kompakt.permission.SET_SLEEP_SCREEN`;
+  picking one makes it the sleep app and opens it. Kompakt Sleep
+  (`com.kompakt.sleep`, `prebuilt/KompaktSleep.apk`, its own repo and key) is the
+  sleep app until another is picked. The permission is `normal`: it only marks a
+  candidate; the user's pick is what lets an app write.
+- **The API**, `content://com.kompakt.sleepscreen/image`, sleep app only:
+  - write: a picture. 480x800 is used as it is, any other size is fitted on
+    white; greyed with luma weights and Floyd-Steinberg to 16 levels, kept as
+    `sleep_image_app.frame`, painted at once on the sleeping panel through
+    `sleep_image_repaint`.
+  - read: what the sleep screen holds now, as a PNG.
+  - delete: back to the phone's own picture.
+  - `call`: `getState`, `setAod`, `setQuality`, `setAodRefresh`,
+    `setAodWallpaper`. The always-on display stays SystemUI's to draw; the sleep
+    app only switches it on and sets it.
+  - `com.kompakt.sleepscreen.action.UNLOCKED` is sent to the sleep app on every
+    unlock.
+- A ContentProvider, not a broadcast or service: the caller is identified by
+  uid, it works from the background, and the picture travels as a file
+  descriptor instead of a 1 MB binder parcel.
+- Asleep, one picture a minute (each is a repaint of the panel); a later one
+  inside the minute replaces the waiting one. Awake there is no limit.
+
+### SpeedGuard (`BackgroundGuard.kt`)
+
+What MediaTek's DuraSpeed does on MuditaOS, done with Android's own calls. Nothing in the framework,
+vendor or kernel; started from `OfflineWatcherService`. Log tag `KompaktBg`.
+
+- **What DuraSpeed does on MuditaOS 1.6.1** (read from its decompiled `duraspeed.jar`, `lmkd` and `services.jar`):
+  - five minutes after the screen goes off, every third-party app that is not protected is "suppressed"
+    (`ScreenOffClean`, `CleanDelayTime` 300000);
+  - an app lmkd kills is suppressed too (its lmkd reports each kill over the `duraspeed_memory` socket);
+  - suppress = kill + `forceStopPackage` + `OP_RUN_ANY_IN_BACKGROUND` ignored, with hooks in MediaTek's
+    ActivityManager that block restarts and save alarms from the force stop; released when the app is opened;
+  - its 478 MB free-memory rule needs the `mtklmk` kernel device, which this kernel does not have.
+- **Sleep clean** (on by default): `ACTION_SCREEN_OFF` sets one `ELAPSED_REALTIME_WAKEUP` alarm five minutes
+  ahead, `ACTION_SCREEN_ON` cancels it. It closes apps with a launcher icon, system ones included (FM Radio
+  and Settings run as uid system), with `ActivityManager.killBackgroundProcesses`, which only reaches that
+  package's own processes and which only kills processes at adj 500 and above. Alarms, jobs,
+  pushes, notifications and the Recents entry are not touched.
+- **Never closed**: apps without an icon, persistent apps, Play services, GSF and Settings, our own apps; a process
+  more important than cached (in front, visible, perceptible, a foreground service, busy in a service or
+  receiver, `IMPORTANCE_TOP_SLEEPING`); the two apps used before the one in front; the keyboard, home,
+  dialer, SMS, contacts, alarm clock (the default for `SHOW_ALARMS`/`SET_ALARM` and the creator of the
+  next alarm clock), assistant, wallpaper and autofill apps; apps with a bound
+  widget, a media session or an audio recording; notification listeners, accessibility services, device
+  admins, companion (watch) apps; the sleep screen app in use; apps exempt from battery optimisation; the
+  user's Never close list. A check that fails keeps the app.
+- **Keep closed** (off by default, apps the user installed only): apps closed by the clean, and apps lmkd kills (`IProcessObserver` +
+  `getHistoricalProcessExitReasons`, read 2 s after the death and once more at 10 s, reason
+  `REASON_LOW_MEMORY`, main process, importance 300 or more), also get Android's Restricted mode, set the
+  way Settings sets it (`BatteryUtils.setForceAppStandby`). Released when the app comes to the front, from
+  the page, or when the switch goes off. Only modes we set are ever put back; an app the user restricted
+  in Settings is never recorded.
+- **Why not `forceStopPackage`**: the stopped state removes every alarm of the app, alarm clocks included,
+  wipes its notifications and blocks pushes. Restricted mode keeps pushes and alarm clocks
+  (`AlarmManagerService.isBackgroundRestricted`, `ActiveServices.isTempAllowedByAlarmClock`); other alarms
+  and jobs of a restricted app wait until it is opened.
+- **Try it**: `adb shell am broadcast -a com.kompakt.service.BG_CLEAN --ez dry true` logs what a clean
+  would close and why each other app is kept, without closing anything. Without `--ez dry true` it cleans now.
+- **Page**: Settings, SpeedGuard, with the tabs Rules, Never close (every app with an icon, the ones always
+  kept first with their reason) and Closed.
 
 ### Fingerprint gestures (`FingerScroll.kt`)
 

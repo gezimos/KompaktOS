@@ -34,8 +34,6 @@ import kotlin.math.roundToInt
 
 /** Settings.Secure key the framework reads before vibrating for the keys under the screen. */
 private const val KEY_VIBRATION = "kompakt_key_vibration"
-/** Settings.Secure key DozeUi reads: minutes between always-on display repaints, 0 for auto. */
-private const val KEY_AOD_REFRESH = "kompakt_aod_refresh"
 private const val RECENTS_LONG_PRESS_QS = "kompakt_recents_long_press_qs"
 private const val POWER_TORCH = "kompakt_power_torch"
 // Read by SystemFonts at boot: "color" drops the monochrome emoji font.
@@ -60,9 +58,6 @@ class KompaktActivity : Activity() {
     )
 
     private var diag: Diag? = null
-    /** What the last sleep screen action did, shown on its page until it is left. */
-    private var sleepStatus: String? = null
-    private var sleepBusy = false
     private lateinit var body: FrameLayout
     private lateinit var menuButton: ImageView
     private val tabs = ArrayList<View>()
@@ -72,6 +67,12 @@ class KompaktActivity : Activity() {
     private var current = 0
     /** The tab Advanced was opened from, so Back returns there. */
     private var advancedFrom = 0
+    /** What stays above the paged column on this page: the Style tab's own tabs. */
+    private var pinned: View? = null
+    /** Which of the Style tab's own tabs is open. */
+    private var lookSub = LOOK_FONT
+    /** Which of the SpeedGuard page's tabs is open: 0 Rules, 1 Never close, 2 Closed. */
+    private var bgSub = 0
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -211,7 +212,7 @@ class KompaktActivity : Activity() {
         val heads = listOf(
             R.string.tab_display to R.drawable.ic_eink,
             R.string.tab_offline to R.drawable.ic_offline,
-            R.string.tab_look to R.drawable.ic_brush,
+            R.string.bg_section to R.drawable.ic_speed,
             R.string.tab_settings to R.drawable.ic_settings,
         )
         heads.forEachIndexed { i, (label, icon) ->
@@ -251,8 +252,8 @@ class KompaktActivity : Activity() {
         PAGE_ADVANCED -> advancedFrom
         PAGE_BATTERY -> TAB_SETTINGS
         PAGE_APP_MODES -> TAB_DISPLAY
-        PAGE_SLEEP -> TAB_DISPLAY
         PAGE_LIGHT_CURVE -> TAB_DISPLAY
+        PAGE_LOOK -> TAB_DISPLAY
         PAGE_FINGER -> TAB_SETTINGS
         else -> -1
     }
@@ -271,7 +272,6 @@ class KompaktActivity : Activity() {
     }
 
     private fun select(index: Int) {
-        if (index != PAGE_SLEEP) sleepStatus = null
         unwatchLux()
         current = index
         setMenuButton()
@@ -287,6 +287,7 @@ class KompaktActivity : Activity() {
             tabLabels[i].setTypeface(if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
         }
         body.removeAllViews()
+        pinned = null
         val page = PagedColumn(this)
         // The section heading's own space is enough under the title; a gap above the tabs.
         page.setPadding(0, 0, 0, dp(8))
@@ -312,46 +313,38 @@ class KompaktActivity : Activity() {
                     getString(R.string.unlock_refresh_short), R.drawable.ic_lock_open) {
                     unlockRefreshSheet()
                 })
-                page.add(sectionWithInfo(getString(R.string.sleep_light_section)) { sleepNeeds() })
+                // The sleep screen is its app's: one row, a shortcut to Kompakt Sleep.
                 page.add(if (SleepImage.available())
                              valueRow(getString(R.string.sleep_row), "›",
-                                 getString(R.string.sleep_short), R.drawable.ic_sleep) { select(PAGE_SLEEP) }
+                                 getString(R.string.sleep_short), R.drawable.ic_sleep) { sleepAppSheet() }
                          else blockedRow(getString(R.string.sleep_row), Needs.BOTH, R.drawable.ic_sleep) {
                              sleepNeeds()
                          })
-                page.add(valueRow(getString(R.string.aod_refresh_row),
-                    aodRefreshLabel(aodRefresh()), getString(R.string.aod_refresh_short),
-                    R.drawable.ic_update) {
-                    aodRefreshSheet()
-                })
                 page.add(valueRow(getString(R.string.light_curve_row), "›",
                     getString(R.string.light_curve_short), R.drawable.ic_brightness_auto) {
                     select(PAGE_LIGHT_CURVE)
                 })
+                page.add(valueRow(getString(R.string.tab_look), "›",
+                    getString(R.string.look_short), R.drawable.ic_brush) {
+                    select(PAGE_LOOK)
+                })
             }
-            PAGE_SLEEP -> sleepPage().forEach { page.add(it) }
             PAGE_LIGHT_CURVE -> lightCurvePage().forEach { page.add(it) }
-            TAB_LOOK -> {
-                page.add(sectionWithInfo(getString(R.string.look_section)) {
-                    showSheet(sheetColumn(getString(R.string.look_section),
-                        getString(R.string.look_note)))
-                })
-                // No font here covers the language's letters, so there is nothing to choose.
-                if (script() in FONT_SCRIPTS) {
-                    page.add(valueRow(getString(R.string.font_row), fontLabel(font()),
-                        getString(R.string.font_short), R.drawable.ic_font) {
-                        fontSheet()
-                    })
+            PAGE_LOOK -> {
+                // Font, Emoji and Scale as tabs pinned above the page; the choices sit under them, no sheets.
+                // No font here covers the language's letters, so there is no Font tab.
+                val subs = (if (script() in FONT_SCRIPTS) listOf(LOOK_FONT) else emptyList()) +
+                    listOf(LOOK_EMOJI, LOOK_SCALE)
+                if (lookSub !in subs) lookSub = subs[0]
+                pinned = underlineTabs(subs.map { getString(lookTitle(it)) }, subs.indexOf(lookSub)) { i ->
+                    lookSub = subs[i]
+                    select(PAGE_LOOK)
                 }
-                page.add(valueRow(getString(R.string.emoji_row), getString(
-                    if (emojiColour()) R.string.emoji_colour else R.string.emoji_mono),
-                    getString(R.string.emoji_short), R.drawable.ic_emoji) {
-                    emojiSheet()
-                })
-                page.add(valueRow(getString(R.string.width_section), Prefs.width(this),
-                    getString(R.string.width_short), R.drawable.ic_width) {
-                    widthSheet()
-                })
+                when (lookSub) {
+                    LOOK_FONT -> fontChoices(page)
+                    LOOK_EMOJI -> emojiChoices(page)
+                    else -> scaleChoices(page)
+                }
             }
             TAB_SETTINGS -> {
                 page.add(section(getString(R.string.settings_section)))
@@ -411,6 +404,7 @@ class KompaktActivity : Activity() {
                 })
             }
             PAGE_BATTERY -> batteryPage().forEach { page.add(it) }
+            TAB_SPEED -> backgroundPage(page)
             PAGE_FINGER -> fingerPage().forEach { page.add(it) }
             PAGE_APP_MODES -> {
                 page.add(sectionWithInfo(getString(R.string.display_app_modes)) {
@@ -479,7 +473,11 @@ class KompaktActivity : Activity() {
                 }
             }
         }
-        body.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // A page's own tabs stay put above it; only what is under them turns a page.
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pinned?.let { column.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        column.addView(page, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        body.addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     /** "KompaktOS 258, GApps". */
@@ -669,26 +667,63 @@ class KompaktActivity : Activity() {
             OfflineExtras.setEnabled(this, extra, on)
         }
 
-    /** Smallest width: the steps the tile cycles through, and a way back to the phone's own. */
-    private fun widthSheet() {
+    /** Scale (smallest width): the steps the tile cycles through, and a way back to the phone's own. */
+    private fun scaleChoices(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.width_section)) {
+            showSheet(sheetColumn(getString(R.string.width_section), getString(R.string.width_note)))
+        })
         val now = Prefs.width(this)
-        val column = sheetColumn(getString(R.string.width_section), getString(R.string.width_note))
-        val dialog = showSheet(column)
         Width.ORDER.forEach { step ->
-            column.addView(choiceRow(step,
-                if (step == Width.DEFAULT) getString(R.string.width_default) else "", step == now) {
+            page.add(choiceRow(step, getString(when (step) {
+                Width.DEFAULT -> R.string.width_default
+                "400" -> R.string.width_smaller
+                else -> R.string.width_smallest
+            }), step == now) {
                 Prefs.setWidth(this, step)
-                Width.apply(step)
-                dialog.dismiss()
+                // The default clears the forced density, so the phone is back to its own whatever set one.
+                if (step == Width.DEFAULT) Width.clear() else Width.apply(step)
+                select(PAGE_LOOK)
             })
         }
-        // Clears the forced density itself, so the phone is back to its own whatever set one.
-        column.addView(buttonRow(getString(R.string.width_reset) to {
-            Prefs.setWidth(this, Width.DEFAULT)
-            Width.clear()
-            dialog.dismiss()
-        }))
-        dialog.setOnDismissListener { if (current == TAB_LOOK) select(TAB_LOOK) }
+    }
+
+    private fun lookTitle(sub: String) = when (sub) {
+        LOOK_FONT -> R.string.font_row
+        LOOK_EMOJI -> R.string.emoji_row
+        else -> R.string.width_section
+    }
+
+    /** Tabs inside a page: a line above and below, the current one bold with a bar on the lower line. */
+    private fun underlineTabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit): View {
+        val frame = FrameLayout(this).apply { setPadding(0, dp(16), 0, dp(8)) }
+        frame.addView(View(this).apply { setBackgroundColor(INK) },
+            FrameLayout.LayoutParams(MATCH_PARENT, dp(2), Gravity.TOP))
+        frame.addView(View(this).apply { setBackgroundColor(INK) },
+            FrameLayout.LayoutParams(MATCH_PARENT, dp(2), Gravity.BOTTOM))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+        }
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setOnClickListener { if (!on) onPick(i) }
+            }
+            cell.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(INK)
+                setTypeface(if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+                setPadding(0, dp(10), 0, dp(10))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            cell.addView(View(this).apply { if (on) setBackgroundColor(INK) },
+                LinearLayout.LayoutParams(MATCH_PARENT, dp(5)))
+            row.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        frame.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return frame
     }
 
     /** Equal-share chips. Restyled in place; a reread would race the IO write. */
@@ -843,41 +878,43 @@ class KompaktActivity : Activity() {
 
     // ---------------------------------------------------------- sleep screen
 
-    /** Picture, Fit or Fill, then actions; the picture is read back from the kernel before drawing. */
-    private fun sleepPage(): List<View> {
-        val out = ArrayList<View>()
-        out.add(sectionWithInfo(getString(R.string.sleep_section)) { sleepNeeds() })
-        if (!SleepImage.available()) {
-            out.add(blockedRow(getString(R.string.sleep_row), Needs.BOTH) { sleepNeeds() })
-            return out
+    /** Opens Kompakt Sleep, where every sleep app is chosen; without it, the sleep app or a sheet. */
+    private fun sleepAppSheet() {
+        val now = SleepImage.app(this)
+        val apps = SleepImage.candidates(this)
+        if (SleepImage.OFFICIAL in apps) {
+            sleepAppIntent(SleepImage.OFFICIAL)?.let { runCatching { startActivity(it) } }
+            return
         }
-        SleepImage.current()?.let { bmp ->
-            val shot = ImageView(this).apply {
-                setImageBitmap(bmp)
-                scaleType = ImageView.ScaleType.FIT_XY
-                background = outline(2, BOX_RADIUS)
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-                contentDescription = getString(R.string.sleep_section)
-            }
-            val holder = FrameLayout(this).apply { setPadding(0, dp(4), 0, dp(8)) }
-            // 3:5, the panel's own shape, at a size that leaves the buttons on screen.
-            holder.addView(shot, FrameLayout.LayoutParams(dp(156), dp(260), Gravity.CENTER_HORIZONTAL))
-            out.add(holder)
+        if (apps.size <= 1) {
+            (now ?: apps.firstOrNull())?.let { pkg -> sleepAppIntent(pkg)?.let { runCatching { startActivity(it) } } }
+            return
         }
-        // Fit and Fill say it themselves; a row over them pushed the buttons off the screen.
-        out.add(chipRow(listOf(false, true), SleepImage.fill(this),
-            { getString(if (it) R.string.sleep_fill else R.string.sleep_fit) }) { fill ->
-            SleepImage.setFill(this, fill)
-            if (SleepImage.isCustom(this)) sleepWork { SleepImage.apply(this) }
-        })
-        out.add(buttonRow(
-            getString(R.string.sleep_choose) to { chooseSleepImage() },
-            getString(R.string.sleep_reset) to {
-                sleepWork(R.string.sleep_reset_later) { SleepImage.reset(this) }
-            },
-        ))
-        sleepStatus?.let { out.add(note(it)) }
-        return out
+        sheet(getString(R.string.sleep_row), getString(R.string.sleep_app_sheet_note),
+            apps.map { pkg ->
+                SheetItem(appLabel(pkg), "", pkg == now) {
+                    Sysfs.onIo {
+                        SleepImage.setApp(this, pkg)
+                        runOnUiThread {
+                            if (current == TAB_DISPLAY) select(TAB_DISPLAY)
+                            sleepAppIntent(pkg)?.let { runCatching { startActivity(it) } }
+                        }
+                    }
+                }
+            })
+    }
+
+    /** A sleep app's own settings screen: its SETTINGS action, else its launcher entry. */
+    private fun sleepAppIntent(pkg: String): Intent? {
+        val settings = Intent(SleepImage.ACTION_SETTINGS).setPackage(pkg)
+        if (packageManager.resolveActivity(settings, 0) != null) return settings
+        return packageManager.getLaunchIntentForPackage(pkg)
+    }
+
+    private fun appLabel(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (t: Throwable) {
+        pkg
     }
 
     /** Needs our meink_loader and kernel; the node's own probe stands for the vendor. */
@@ -1043,24 +1080,6 @@ class KompaktActivity : Activity() {
         dialog.setOnDismissListener { if (current == TAB_DISPLAY) select(TAB_DISPLAY) }
     }
 
-    private fun aodRefresh() = Settings.Secure.getInt(contentResolver, KEY_AOD_REFRESH, 0)
-
-    private fun aodRefreshLabel(minutes: Int) =
-        if (minutes in AOD_REFRESH_MINUTES) getString(R.string.aod_refresh_min, minutes)
-        else getString(R.string.aod_refresh_auto)
-
-    /** How often the always-on display repaints; DozeUi reads the setting at each repaint. */
-    private fun aodRefreshSheet() {
-        val now = aodRefresh()
-        sheet(getString(R.string.aod_refresh_row), getString(R.string.aod_refresh_note),
-            (listOf(0) + AOD_REFRESH_MINUTES).map { minutes ->
-                SheetItem(aodRefreshLabel(minutes), "", minutes == now) {
-                    Settings.Secure.putInt(contentResolver, KEY_AOD_REFRESH, minutes)
-                    select(TAB_DISPLAY)
-                }
-            })
-    }
-
     /** What the stored divisor works out to in frames a second. */
     private fun frameRateNow(): Int {
         val divisor = android.os.SystemProperties.getInt(FPS_PROP, 1).coerceAtLeast(1)
@@ -1115,12 +1134,13 @@ class KompaktActivity : Activity() {
         ))
     }
 
-    private fun emojiSheet() {
+    private fun emojiChoices(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.emoji_row)) {
+            showSheet(sheetColumn(getString(R.string.emoji_row), getString(R.string.emoji_note)))
+        })
         val colour = emojiColour()
-        sheet(getString(R.string.emoji_row), getString(R.string.emoji_note), listOf(
-            SheetItem(getString(R.string.emoji_mono), "", !colour) { setEmoji(false) },
-            SheetItem(getString(R.string.emoji_colour), "", colour) { setEmoji(true) },
-        ))
+        page.add(choiceRow(getString(R.string.emoji_mono), "", !colour) { setEmoji(false) })
+        page.add(choiceRow(getString(R.string.emoji_colour), "", colour) { setEmoji(true) })
     }
 
     /** Fonts load once at boot, so a change restarts the phone. */
@@ -1173,12 +1193,14 @@ class KompaktActivity : Activity() {
         else -> R.string.font_google_sans
     })
 
-    private fun fontSheet() {
+    private fun fontChoices(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.font_row)) {
+            showSheet(sheetColumn(getString(R.string.font_row), getString(R.string.font_note)))
+        })
         val current = font()
-        sheet(getString(R.string.font_row), getString(R.string.font_note),
-            fonts().map { f ->
-                SheetItem(fontLabel(f), "", f == current, fontPreview(f)) { setFont(f) }
-            })
+        fonts().forEach { f ->
+            page.add(choiceRow(fontLabel(f), "", f == current, fontPreview(f)) { setFont(f) })
+        }
     }
 
     /** Fonts load once at boot, so a change restarts the phone. */
@@ -1324,42 +1346,6 @@ class KompaktActivity : Activity() {
         dialog = showSheet(column)
     }
 
-    private fun chooseSleepImage() {
-        // OPEN_DOCUMENT, not GET_CONTENT: the photo picker can serve a stale copy.
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = "image/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-        }
-        try {
-            startActivityForResult(pick, REQ_SLEEP_IMAGE)
-        } catch (e: android.content.ActivityNotFoundException) {
-            sleepStatus = getString(R.string.sleep_no_picker)
-            select(PAGE_SLEEP)
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_SLEEP_IMAGE || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        sleepWork { SleepImage.set(this, uri) }
-    }
-
-    /** Decoding and dithering take a moment: off the main thread, one at a time, one repaint at the end. */
-    private fun sleepWork(failText: Int = R.string.sleep_failed, work: () -> Boolean) {
-        if (sleepBusy) return
-        sleepBusy = true
-        Sysfs.onIo {
-            val ok = work()
-            runOnUiThread {
-                sleepBusy = false
-                if (isDestroyed) return@runOnUiThread
-                sleepStatus = getString(if (ok) R.string.sleep_done else failText)
-                if (current == PAGE_SLEEP) select(PAGE_SLEEP)
-            }
-        }
-    }
-
     // ----------------------------------------------------------- front light
 
     private var luxWatch: android.hardware.SensorEventListener? = null
@@ -1414,6 +1400,159 @@ class KompaktActivity : Activity() {
             getSystemService(android.hardware.SensorManager::class.java)?.unregisterListener(it)
         }
         luxWatch = null
+    }
+
+    // -------------------------------------------------------------- SpeedGuard
+
+    /** SpeedGuard: the two rules, the Never close list, and the apps held closed. */
+    private fun backgroundPage(page: PagedColumn) {
+        // Already running with the service; this only covers the page being opened before it.
+        BackgroundGuard.start(this)
+        pinned = underlineTabs(listOf(getString(R.string.bg_tab_rules), getString(R.string.bg_tab_never),
+            getString(R.string.bg_tab_closed)), bgSub) { i ->
+            bgSub = i
+            select(TAB_SPEED)
+        }
+        when (bgSub) {
+            0 -> bgRules(page)
+            1 -> bgNever(page)
+            else -> bgClosed(page)
+        }
+    }
+
+    private fun bgInfo(title: Int, text: Int) =
+        showSheet(sheetColumn(getString(title), getString(text)))
+
+    private fun bgRules(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.bg_section)) { bgInfo(R.string.bg_section, R.string.bg_note) })
+        page.add(toggleRow(getString(R.string.bg_clean), BackgroundGuard.cleanEnabled(this),
+            getString(R.string.bg_clean_note), R.drawable.ic_sleep) { on ->
+            BackgroundGuard.setCleanEnabled(this, on)
+        })
+        page.add(toggleRow(getString(R.string.bg_keep), BackgroundGuard.keepEnabled(this),
+            getString(R.string.bg_keep_note), R.drawable.ic_clean) { on ->
+            BackgroundGuard.setKeepEnabled(this, on)
+        })
+        val m = BackgroundGuard.memory(this)
+        page.add(sectionWithInfo(getString(R.string.bg_mem_section)) {
+            bgInfo(R.string.bg_mem_section, R.string.bg_mem_note)
+        })
+        val last = BackgroundGuard.lastClean(this)
+        page.add(if (last != null)
+                     factRow(getString(R.string.bg_last), mb(last.freedMb),
+                         getString(R.string.bg_last_note, ago(last.time), last.closed))
+                 else factRow(getString(R.string.bg_last), "–", getString(R.string.bg_last_none)))
+        page.add(factRow(getString(R.string.bg_mem_used), getString(R.string.bg_mem_of,
+            mb(m.total - m.available), mb(m.total)), getString(R.string.bg_mem_used_short)))
+        page.add(factRow(getString(R.string.bg_mem_available), mb(m.available),
+            getString(R.string.bg_mem_available_short)))
+        if (m.swapTotal > 0) {
+            page.add(factRow(getString(R.string.bg_mem_swap), getString(R.string.bg_mem_of,
+                mb(m.swapUsed), mb(m.swapTotal)), getString(R.string.bg_mem_swap_short)))
+        }
+        page.add(factRow(getString(R.string.bg_mem_apps), m.apps.toString(), getString(R.string.bg_mem_apps_short)))
+    }
+
+    /** Megabytes as people read them: MB below a gigabyte, GB with one decimal above. */
+    private fun mb(value: Int): String =
+        if (value < 1000) getString(R.string.bg_mb, value) else getString(R.string.bg_gb, value / 1024f)
+
+    private fun ago(time: Long): String = android.text.format.DateUtils.getRelativeTimeSpanString(
+        time, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+
+    /** Every app with an icon, a check box each; the ones kept anyway come first, say why and cannot be unchecked. */
+    private fun bgNever(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.bg_tab_never)) {
+            bgInfo(R.string.bg_tab_never, R.string.bg_never_note)
+        })
+        val pm = packageManager
+        val never = BackgroundGuard.neverClose(this)
+        val infos = pm.getInstalledApplications(0).filter { BackgroundGuard.hasIcon(this, it.packageName) }
+        val always = BackgroundGuard.alwaysKept(this, infos)
+        val apps = infos.map { it to it.loadLabel(pm).toString() }
+            .sortedWith(compareBy({ it.first.packageName !in always }, { it.first.packageName !in never },
+                { it.second.lowercase() }))
+        apps.forEach { (info, name) ->
+            val pkg = info.packageName
+            val why = always[pkg]
+            val mark = CheckMark(this, INK, PAPER).apply { checked = why != null || pkg in never }
+            // The mark changes in place: rebuilding the page would throw the list back to the top.
+            page.add(row(name, why?.let { getString(R.string.bg_always, getString(bgWhy(it))) }, mark, {
+                if (why == null) {
+                    mark.checked = !mark.checked
+                    BackgroundGuard.setNeverClose(this, pkg, mark.checked)
+                }
+            }, appIcon(info.loadIcon(pm))))
+        }
+    }
+
+    private fun bgWhy(why: BackgroundGuard.Why): Int = when (why) {
+        BackgroundGuard.Why.SYSTEM -> R.string.bg_why_system
+        BackgroundGuard.Why.KOMPAKT -> R.string.bg_why_kompakt
+        BackgroundGuard.Why.KEYBOARD -> R.string.bg_why_keyboard
+        BackgroundGuard.Why.HOME -> R.string.bg_why_home
+        BackgroundGuard.Why.DIALER -> R.string.bg_why_dialer
+        BackgroundGuard.Why.SMS -> R.string.bg_why_sms
+        BackgroundGuard.Why.CONTACTS -> R.string.bg_why_contacts
+        BackgroundGuard.Why.CLOCK -> R.string.bg_why_clock
+        BackgroundGuard.Why.ASSISTANT -> R.string.bg_why_assistant
+        BackgroundGuard.Why.WALLPAPER -> R.string.bg_why_wallpaper
+        BackgroundGuard.Why.AUTOFILL -> R.string.bg_why_autofill
+        BackgroundGuard.Why.LISTENER -> R.string.bg_why_listener
+        BackgroundGuard.Why.ACCESSIBILITY -> R.string.bg_why_accessibility
+        BackgroundGuard.Why.ADMIN -> R.string.bg_why_admin
+        BackgroundGuard.Why.WATCH -> R.string.bg_why_watch
+        BackgroundGuard.Why.SLEEP -> R.string.bg_why_sleep
+        BackgroundGuard.Why.WIDGET -> R.string.bg_why_widget
+        BackgroundGuard.Why.BATTERY -> R.string.bg_why_battery
+    }
+
+    /** The apps SpeedGuard closed that have not run since; one Keep closed holds offers Release. */
+    private fun bgClosed(page: PagedColumn) {
+        page.add(sectionWithInfo(getString(R.string.bg_tab_closed)) {
+            bgInfo(R.string.bg_tab_closed, R.string.bg_closed_note)
+        })
+        val pm = packageManager
+        val closed = BackgroundGuard.closedNow(this)
+        if (closed.isEmpty()) {
+            page.add(note(getString(R.string.bg_closed_none)))
+            return
+        }
+        closed.forEach { c ->
+            val info = try {
+                pm.getApplicationInfo(c.pkg, 0)
+            } catch (e: Exception) {
+                null
+            } ?: return@forEach
+            val name = info.loadLabel(pm).toString()
+            val why = getString(if (c.why == BackgroundGuard.WHY_MEMORY) R.string.bg_closed_memory
+                                else R.string.bg_closed_sleep)
+            var text = getString(R.string.bg_closed_row, ago(c.time), why)
+            if (c.again) text = getString(R.string.bg_closed_row, text, getString(R.string.bg_closed_again))
+            val launch = pm.getLaunchIntentForPackage(c.pkg)
+            val open = { launch?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
+            if (!c.held) {
+                page.add(row(name, text, chevron(), open, appIcon(info.loadIcon(pm))))
+                return@forEach
+            }
+            text = getString(R.string.bg_closed_row, text, getString(R.string.bg_closed_held))
+            page.add(row(name, text, chevron(), {
+                val column = sheetColumn(name, getString(R.string.bg_release_note))
+                val dialog = showSheet(column)
+                column.addView(buttonRow(
+                    getString(R.string.bg_open) to {
+                        dialog.dismiss()
+                        open()
+                    },
+                    getString(R.string.bg_release) to {
+                        dialog.dismiss()
+                        BackgroundGuard.release(this, c.pkg) {
+                            runOnUiThread { if (current == TAB_SPEED && !isDestroyed) select(TAB_SPEED) }
+                        }
+                    },
+                ))
+            }, appIcon(info.loadIcon(pm))))
+        }
     }
 
     // --------------------------------------------------------------- per app
@@ -1506,6 +1645,11 @@ class KompaktActivity : Activity() {
                 AppInvert.setWanted(this, pkg, on)
                 refresh()
             }))
+        column.addView(switchRow(getString(R.string.app_ink_row),
+            AppInk.wanted(this, pkg), { on ->
+                AppInk.setWanted(this, pkg, on)
+                refresh()
+            }))
         dialog = showSheet(column)
     }
 
@@ -1522,11 +1666,12 @@ class KompaktActivity : Activity() {
             Eink.PATTERNS.map { (p, label) -> SheetItem(label, "", own == p) { pick(p) } })
     }
 
-    /** What one app's row reads: its mode, and whether it is flipped. */
+    /** What one app's row reads: its mode, whether it is flipped and whether it is in ink. */
     private fun appModeValue(pkg: String): String {
-        val mode = Eink.label(Prefs.appMode(this, pkg))
-        return if (AppInvert.wanted(this, pkg))
-            getString(R.string.app_mode_inverted, mode) else mode
+        var value = Eink.label(Prefs.appMode(this, pkg))
+        if (AppInvert.wanted(this, pkg)) value = getString(R.string.app_mode_inverted, value)
+        if (AppInk.wanted(this, pkg)) value = getString(R.string.app_mode_ink, value)
+        return value
     }
 
     // ----------------------------------------------------------- diagnostics
@@ -1596,7 +1741,8 @@ class KompaktActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(GUTTER), dp(16), dp(GUTTER), dp(16))
+            // The info glyph is taller than the label, so that heading takes less below it.
+            setPadding(dp(GUTTER), dp(16), dp(GUTTER), dp(if (onInfo != null) 10 else 16))
         }
         row.addView(label)
         // inkOS's separator: 4 px dash, 4 px gap, 1 px thick; dp(3) is 4 px on this panel.
@@ -1639,7 +1785,6 @@ class KompaktActivity : Activity() {
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         setTextColor(INK)
-        setPadding(0, dp(2), 0, 0)
     }
 
     /** A row's value, at the right, in bold. */
@@ -1855,19 +2000,20 @@ class KompaktActivity : Activity() {
 
         private const val TAB_DISPLAY = 0
         private const val TAB_OFFLINE = 1
-        private const val TAB_LOOK = 2
+        private const val TAB_SPEED = 2
+        private const val LOOK_FONT = "font"
+        private const val LOOK_EMOJI = "emoji"
+        private const val LOOK_SCALE = "scale"
         private const val TAB_SETTINGS = 3
 
         /** Pages one level below a tab; Back walks up through parentOf. */
         private const val PAGE_DIAGNOSTICS = 4
         private const val PAGE_APP_MODES = 5
         private const val PAGE_BATTERY = 6
-        private const val PAGE_SLEEP = 7
         private const val PAGE_FINGER = 8
         private const val PAGE_ADVANCED = 9
         private const val PAGE_LIGHT_CURVE = 10
-
-        private const val REQ_SLEEP_IMAGE = 1
+        private const val PAGE_LOOK = 11
 
         /** Where every row, heading, chip and circle starts and ends, in dp from the edge. */
         private const val GUTTER = 20
@@ -1877,9 +2023,6 @@ class KompaktActivity : Activity() {
 
         /** A mode circle's diameter, in dp. */
         private const val CIRCLE = 48
-
-        /** Minutes the always-on display can repaint every, besides auto (0). */
-        private val AOD_REFRESH_MINUTES = listOf(1, 5, 10, 60)
 
         /** Corner radii, in dp: the picture frame, pill-shaped chips and buttons, and the sheet's top edge. */
         private const val BOX_RADIUS = 8
@@ -2155,6 +2298,47 @@ class RadioMark(context: Context, ink: Int, private val selected: Boolean) : Vie
         val r = width / 2f
         canvas.drawCircle(r, r, r - ring.strokeWidth / 2, ring)
         if (selected) canvas.drawCircle(r, r, 5 * density, dot)
+    }
+}
+
+/** A check box, as Kompakt Sleep draws it: an outlined square, filled with a tick in paper when checked. */
+class CheckMark(context: Context, private val ink: Int, private val paper: Int) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    var checked = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private val box = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 2 * density
+    }
+    private val tick = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val size = (20 * density).toInt()
+        setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val s = width.toFloat()
+        val half = box.strokeWidth / 2
+        val rect = android.graphics.RectF(half, half, s - half, s - half)
+        box.color = ink
+        box.style = if (checked) android.graphics.Paint.Style.FILL_AND_STROKE else android.graphics.Paint.Style.STROKE
+        canvas.drawRoundRect(rect, 3 * density, 3 * density, box)
+        if (checked) {
+            tick.color = paper
+            canvas.drawPath(android.graphics.Path().apply {
+                moveTo(s * 0.24f, s * 0.52f)
+                lineTo(s * 0.43f, s * 0.70f)
+                lineTo(s * 0.77f, s * 0.32f)
+            }, tick)
+        }
     }
 }
 

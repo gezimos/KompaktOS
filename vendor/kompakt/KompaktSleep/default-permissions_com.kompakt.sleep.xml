@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Runtime permissions for Kompakt Sleep: Book cover reads the cover KOReader saves;
+     AOD 2.0 shows the next events, a switch that is on from the start. -->
+<exceptions>
+    <exception package="com.kompakt.sleep">
+        <permission name="android.permission.READ_MEDIA_IMAGES" fixed="false"/>
+        <permission name="android.permission.READ_CALENDAR" fixed="false"/>
+    </exception>
+</exceptions>

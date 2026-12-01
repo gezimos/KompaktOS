@@ -4,6 +4,47 @@ The system image. Each release ships as one full update package together with
 the boot and vendor images from
 [KompaktDevice](https://github.com/gezimos/KompaktDevice), listed per release.
 
+## 1.4 (unreleased)
+
+### Calls
+
+- **Calls over 4G always use MediaTek's IMS.** TrebleDroid's IMS features page
+  could offer phh's Floss IMS instead, and once installed it kept calls over 4G
+  pointed at Floss even after it was uninstalled, so VoLTE never registered. On
+  4G-only networks such as KPN the phone then lost the network a minute after
+  connecting. Every boot now switches calls over 4G back to MediaTek's IMS, and
+  the page only offers MediaTek's IMS app. `patches/kompakt/treble_app/0006`.
+
+### Fingerprint
+
+- **A broken fingerprint sensor no longer restarts the phone.** When the
+  fingerprint service kept crashing, Android could crash with it and restart
+  every open app. Now only the fingerprint stops working.
+  `patches/kompakt/frameworks_base/0173`.
+
+### E-ink
+
+- **Force black & white per app.** Apps with grey text and pastel fills, such
+  as Signal or WhatsApp, can be drawn in pure black and white: pale colours
+  become white, every other colour black, and text and icons are always full
+  black (white in a dark theme). Photos are left as they are. Turn on Force
+  black & white per app in the Kompakt app, next to Invert colours.
+  `patches/kompakt/frameworks_base/0174`.
+
+### Speed
+
+- **The splash screen is back, with a smaller icon.** In 1.3 the screen you
+  were on stayed until the app had drawn, so a slow app showed nothing after
+  the tap. The page with the app's icon now appears straight away again, as
+  in 1.2, and the icon is half its old size: less ink, less ghosting.
+  `patches/kompakt/frameworks_base/0164`.
+- **Opening Google Maps no longer restarts Android Auto in a loop.** With 16
+  or more apps in the background, Android closed Android Auto's helper the
+  moment Maps started it, Maps started it again, and so on, up to five times a
+  second for two minutes. That cost processor time just when the phone was
+  busiest. A helper an app is connected to now stays as long as that app
+  does. `patches/kompakt/frameworks_base/0175`.
+
 ## 1.3 (2026-11-21)
 
 ### Security

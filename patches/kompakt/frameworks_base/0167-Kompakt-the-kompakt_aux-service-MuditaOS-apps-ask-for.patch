@@ -138,7 +138,7 @@ new file mode 100644
 index 0000000..f93371f
 --- /dev/null
 +++ b/core/java/android/kompakt/aux/KompaktAuxManager.java
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,280 @@
 +/*
 + * Copyright (C) 2026 KompaktOS
 + *
@@ -157,12 +157,14 @@ index 0000000..f93371f
 +
 +package android.kompakt.aux;
 +
++import android.compat.annotation.UnsupportedAppUsage;
 +import android.os.RemoteException;
 +import android.os.ServiceManager;
 +
 +/**
 + * The manager of the "kompakt_aux" service that MuditaOS 2.0's apps ask for by name.
-+ * The method names are theirs.
++ * The method names are theirs. Every public member is UnsupportedAppUsage: the apps
++ * are installed by the user on LineageOS, and a non-SDK call would be blocked.
 + *
 + * @hide
 + */
@@ -170,10 +172,12 @@ index 0000000..f93371f
 +    private static KompaktAuxManager sInstance;
 +    private final IKompaktAuxService mService;
 +
++    @UnsupportedAppUsage
 +    public KompaktAuxManager(IKompaktAuxService service) {
 +        mService = service;
 +    }
 +
++    @UnsupportedAppUsage
 +    public static KompaktAuxManager getInstance() {
 +        synchronized (KompaktAuxManager.class) {
 +            if (sInstance == null) {
@@ -189,6 +193,7 @@ index 0000000..f93371f
 +    }
 +
 +    /** True while the hardware Offline+ switch is on. */
++    @UnsupportedAppUsage
 +    public boolean isHwksOn() {
 +        try {
 +            return mService.isHWKSOn();
@@ -198,6 +203,7 @@ index 0000000..f93371f
 +    }
 +
 +    /** True if the switch was on when the phone started. */
++    @UnsupportedAppUsage
 +    public boolean isOnBootHwksOn() {
 +        try {
 +            return mService.isOnBootHwksOn();
@@ -206,6 +212,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void startBatteryCounting() {
 +        try {
 +            mService.startBatteryCounting();
@@ -214,6 +221,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void updateBatteryStatus() {
 +        try {
 +            mService.updateBatteryStatus();
@@ -222,6 +230,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public String getBatteryProductionDate() {
 +        try {
 +            return mService.getBatteryProductionDate();
@@ -230,6 +239,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void updateBatteryProductionDate(String date) {
 +        try {
 +            mService.updateBatteryProductionDate(date);
@@ -238,6 +248,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public int getBatteryCycleCount() {
 +        try {
 +            return mService.getBatteryCycleCount();
@@ -246,6 +257,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public String getBatteryFirstUseDate() {
 +        try {
 +            return mService.getBatteryFirstUseDate();
@@ -254,6 +266,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public int getBatteryMaxChargeLevel() {
 +        try {
 +            return mService.getBatteryMaxChargeLevel();
@@ -262,6 +275,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setBatteryMaxChargeLevel(int level) {
 +        try {
 +            mService.setBatteryMaxChargeLevel(level);
@@ -270,6 +284,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public String getMuditaRegion() {
 +        try {
 +            return mService.getMuditaRegion();
@@ -278,6 +293,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setESimState(int state) {
 +        try {
 +            mService.setESimState(state);
@@ -286,6 +302,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public int getESimState() {
 +        try {
 +            return mService.getESimState();
@@ -294,6 +311,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public String getFirstUsePredictedDate() {
 +        try {
 +            return mService.getFirstUsePredictedDate();
@@ -302,6 +320,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setFirstUsePredictedDate(String date) {
 +        try {
 +            mService.setFirstUsePredictedDate(date);
@@ -310,6 +329,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public int getCrashReportingEnabled() {
 +        try {
 +            return mService.getCrashReportingEnabled();
@@ -318,6 +338,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setCrashReportingEnabled(int enabled) {
 +        try {
 +            mService.setCrashReportingEnabled(enabled);
@@ -326,6 +347,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setAgpsEnabled(boolean enabled) {
 +        try {
 +            mService.setAgpsEnabled(enabled);
@@ -334,6 +356,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public boolean isAgpsEnabled() {
 +        try {
 +            return mService.isAgpsEnabled();
@@ -342,6 +365,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setLocationEnabled(boolean enabled) {
 +        try {
 +            mService.setLocationEnabled(enabled);
@@ -350,6 +374,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public boolean isLocationEnabled() {
 +        try {
 +            return mService.isLocationEnabled();
@@ -358,6 +383,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setOfflinePlusCameraEnabled(boolean enabled) {
 +        try {
 +            mService.setOfflinePlusCameraEnabled(enabled);
@@ -366,6 +392,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public boolean isOfflinePlusCameraEnabled() {
 +        try {
 +            return mService.isOfflinePlusCameraEnabled();
@@ -374,6 +401,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public void setOfflinePlusBluetoothEnabled(boolean enabled) {
 +        try {
 +            mService.setOfflinePlusBluetoothEnabled(enabled);
@@ -382,6 +410,7 @@ index 0000000..f93371f
 +        }
 +    }
 +
++    @UnsupportedAppUsage
 +    public boolean isOfflinePlusBluetoothEnabled() {
 +        try {
 +            return mService.isOfflinePlusBluetoothEnabled();

@@ -1,0 +1,92 @@
+From 611fe44d4d8e6e411583f005846eb81a4b63e3c7 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 21:34:18 +0200
+Subject: [PATCH] Kompakt: calls over 4G always use MediaTek's IMS
+
+TrebleDroid picked the IMS overlay and the IMS app download from radio checks
+made at boot. On some Kompakts they missed, so the IMS features page offered phh's
+Floss IMS. Installing it switched the Floss overlay on, and the boot step that
+turns the other overlays off never listed Floss, so it stayed on after Floss was
+uninstalled. Calls over 4G then never registered.
+
+Now the MediaTek overlay is on and every other one off at each boot, Floss
+included, and the page always downloads MediaTek's IMS app.
+---
+ app/src/main/java/me/phh/treble/app/Ims.kt    | 31 ++++++-------------
+ .../java/me/phh/treble/app/ImsSettings.kt     | 18 ++---------
+ 2 files changed, 13 insertions(+), 36 deletions(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Ims.kt b/app/src/main/java/me/phh/treble/app/Ims.kt
+index 9947ac6..945993c 100644
+--- a/app/src/main/java/me/phh/treble/app/Ims.kt
++++ b/app/src/main/java/me/phh/treble/app/Ims.kt
+@@ -97,27 +97,16 @@ object Ims: EntryStartup {
+ 
+         this.ctxt = WeakReference(ctxt.applicationContext)
+ 
+-        val allOverlays = listOf("me.phh.treble.overlay.mtkims_telephony", "me.phh.treble.overlay.cafims_telephony", "me.phh.treble.overlay.hwims_telephony")
+-        val selectOverlay = when {
+-            gotFloss -> "me.phh.treble.overlay.flossims_telephony"
+-            gotMtkP || gotMtkQ || gotMtkR || gotMtkS || gotMtkAidl -> "me.phh.treble.overlay.mtkims_telephony"
+-            gotQcomHidl || gotQcomAidl -> "me.phh.treble.overlay.cafims_telephony"
+-            gotSLSI -> "me.phh.treble.overlay.slsiims_telephony"
+-            gotSPRD -> "me.phh.treble.overlay.sprdims_telephony"
+-            gotHW -> "me.phh.treble.overlay.hwims_telephony"
+-            else -> null
+-        }
+-        if (gotFloss) {
+-            Misc.safeSetprop("persist.sys.phh.ims.floss", "true")
+-        } else {
+-            Misc.safeSetprop("persist.sys.phh.ims.floss", "false")
+-        }
+-        if(selectOverlay != null) {
+-            allOverlays
+-                    .filter { it != selectOverlay }
+-                    .forEach { OverlayPicker.setOverlayEnabled(it, false) }
+-            OverlayPicker.setOverlayEnabled(selectOverlay, true)
+-        }
++        // Kompakt: calls over 4G are MediaTek's IMS, whatever was installed; every other overlay off, Floss included.
++        val allOverlays = listOf("me.phh.treble.overlay.mtkims_telephony", "me.phh.treble.overlay.cafims_telephony", "me.phh.treble.overlay.hwims_telephony",
++                "me.phh.treble.overlay.flossims_telephony", "me.phh.treble.overlay.slsiims_telephony", "me.phh.treble.overlay.sprdims_telephony")
++        val selectOverlay = "me.phh.treble.overlay.mtkims_telephony"
++        if (gotFloss) Log.w("PHH", "Kompakt: Floss IMS is installed and ignored; calls over 4G use MediaTek's IMS")
++        Misc.safeSetprop("persist.sys.phh.ims.floss", "false")
++        allOverlays
++                .filter { it != selectOverlay }
++                .forEach { OverlayPicker.setOverlayEnabled(it, false) }
++        OverlayPicker.setOverlayEnabled(selectOverlay, true)
+ 
+         //Refresh parameters on boot
+         spListener.onSharedPreferenceChanged(sp, ImsSettings.requestNetwork)
+diff --git a/app/src/main/java/me/phh/treble/app/ImsSettings.kt b/app/src/main/java/me/phh/treble/app/ImsSettings.kt
+index 7cdd668..94f1acc 100644
+--- a/app/src/main/java/me/phh/treble/app/ImsSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/ImsSettings.kt
+@@ -141,21 +141,9 @@ class ImsSettingsFragment : SettingsFragment() {
+ 
+         val signSuffix = if(ImsSettings.checkHasPhhSignature()) "-resigned" else ""
+ 
+-        val (url, message) =
+-                when {
+-                    (Ims.gotMtkR || Ims.gotMtkS || Ims.gotMtkAidl) && Build.VERSION.SDK_INT >= 34
+-                        -> Pair("https://treble.phh.me/ims-mtk-u$signSuffix.apk", "MediaTek R+ vendor")
+-                    Ims.gotMtkP -> Pair("https://treble.phh.me/stable/ims-mtk-p$signSuffix.apk", "MediaTek P vendor")
+-                    Ims.gotMtkQ -> Pair("https://treble.phh.me/stable/ims-mtk-q$signSuffix.apk", "MediaTek Q vendor")
+-                    Ims.gotMtkR -> Pair("https://treble.phh.me/stable/ims-mtk-r$signSuffix.apk", "MediaTek R vendor")
+-                    Ims.gotMtkS -> Pair("https://treble.phh.me/stable/ims-mtk-s$signSuffix.apk", "MediaTek S vendor")
+-                    (Ims.gotQcomHidl || Ims.gotQcomAidl) && Build.VERSION.SDK_INT >= 34
+-                        -> Pair("https://treble.phh.me/ims-caf-u$signSuffix.apk", "Qualcomm vendor")
+-                    Ims.gotQcomHidlMoto -> Pair("https://treble.phh.me/stable/ims-caf-moto$signSuffix.apk", "Qualcomm pre-S vendor (Motorola)")
+-                    Ims.gotQcomHidl -> Pair("https://treble.phh.me/stable/ims-q.64$signSuffix.apk", "Qualcomm pre-S vendor")
+-                    Ims.gotQcomAidl -> Pair("https://treble.phh.me/stable/ims-caf-s$signSuffix.apk", "Qualcomm S+ vendor")
+-                    else -> Pair("https://treble.phh.me/floss-ims-resigned.apk", "Floss IMS (EXPERIMENTAL)")
+-                }
++        // Kompakt: always MediaTek's IMS. The radio checks can miss at boot and then offered Floss.
++        val url = "https://treble.phh.me/ims-mtk-u$signSuffix.apk"
++        val message = "MediaTek R+ vendor"
+ 
+         installIms!!.title = "Install IMS APK for $message"
+         installIms!!.setOnPreferenceClickListener {
+-- 
+2.56.0
+

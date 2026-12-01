@@ -1,0 +1,341 @@
+From 28302bd04346cc67fe2470a0bd06ca017bc78f7a Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:07:16 +0200
+Subject: [PATCH] Kompakt: an app can be drawn in ink
+
+Force dark gains two ink types. In an app listed in kompakt_ink_packages
+every fill it draws is white when it is pale (light and washed-out) and
+black otherwise, so a strong colour like WhatsApp green is ink. Text and
+icons take the theme's ink in full. Photos and other bitmaps keep their
+pixels. The Kompakt app writes the list.
+---
+ core/java/android/provider/Settings.java      |  9 ++
+ core/java/android/view/ViewRootImpl.java      | 22 +++++
+ .../java/android/graphics/ForceDarkType.java  | 12 +++
+ libs/hwui/CanvasTransform.cpp                 | 85 +++++++++++++++++++
+ libs/hwui/CanvasTransform.h                   | 15 +++-
+ libs/hwui/RecordingCanvas.cpp                 | 24 ++++++
+ libs/hwui/RenderNode.cpp                      |  8 ++
+ libs/hwui/utils/ForceDark.h                   |  9 +-
+ 8 files changed, 182 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 36e2193..58183f7 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -13265,6 +13265,15 @@ public final class Settings {
+         public static final String ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED =
+                 "accessibility_force_invert_color_enabled";
+ 
++        /**
++         * Kompakt: packages drawn in ink (every colour black or white), comma separated.
++         * Written by the Kompakt app, read by each app's windows.
++         *
++         * @hide
++         */
++        @Readable
++        public static final String KOMPAKT_INK_PACKAGES = "kompakt_ink_packages";
++
+         /**
+          * Whether to enable mouse keys for Physical Keyboard accessibility.
+          *
+diff --git a/core/java/android/view/ViewRootImpl.java b/core/java/android/view/ViewRootImpl.java
+index fa1c190..177934c 100644
+--- a/core/java/android/view/ViewRootImpl.java
++++ b/core/java/android/view/ViewRootImpl.java
+@@ -2065,6 +2065,11 @@ public final class ViewRootImpl implements ViewParent,
+     public @ForceDarkType.ForceDarkTypeDef int determineForceDarkType() {
+         TypedArray a = mContext.obtainStyledAttributes(R.styleable.Theme);
+         try {
++            // Kompakt: an app chosen in the Kompakt app is drawn in ink, text in its theme's ink.
++            if (!isInputWindow() && isKompaktInkApp()) {
++                return a.getBoolean(R.styleable.Theme_isLightTheme, true)
++                        ? ForceDarkType.FORCE_INK_LIGHT : ForceDarkType.FORCE_INK_DARK;
++            }
+             // Checking if the app choose to apply AutoDark for its dark theme before applying
+             // forceInvertDark from the system.
+             boolean useAutoDark = getNightMode() == Configuration.UI_MODE_NIGHT_YES;
+@@ -2098,6 +2103,23 @@ public final class ViewRootImpl implements ViewParent,
+         return mOrigWindowType == TYPE_INPUT_METHOD || mOrigWindowType == TYPE_INPUT_METHOD_DIALOG;
+     }
+ 
++    // Kompakt: whether this app is in the Kompakt app's ink list.
++    private boolean isKompaktInkApp() {
++        try {
++            final String list = android.provider.Settings.Secure.getString(
++                    mContext.getContentResolver(),
++                    android.provider.Settings.Secure.KOMPAKT_INK_PACKAGES);
++            if (list == null || list.isEmpty()) return false;
++            final String pkg = mContext.getPackageName();
++            for (String p : list.split(",")) {
++                if (p.equals(pkg)) return true;
++            }
++        } catch (RuntimeException e) {
++            // No settings yet (early system windows): not ink.
++        }
++        return false;
++    }
++
+     private @ForceDarkType.ForceDarkTypeDef int determineForceInvertDarkOverride(
+             boolean shouldForceInvertDark) {
+         if (!forceInvertColor()) {
+diff --git a/graphics/java/android/graphics/ForceDarkType.java b/graphics/java/android/graphics/ForceDarkType.java
+index d21aef3..cf055ab 100644
+--- a/graphics/java/android/graphics/ForceDarkType.java
++++ b/graphics/java/android/graphics/ForceDarkType.java
+@@ -49,11 +49,23 @@ public class ForceDarkType {
+      * @hide */
+     public static final int FORCE_INVERT_COLOR_DARK = 2;
+ 
++    /**
++     * Kompakt: every colour drawn as black or white, text as the ink of a light theme.
++     * @hide */
++    public static final int FORCE_INK_LIGHT = 3;
++
++    /**
++     * Kompakt: every colour drawn as black or white, text as the ink of a dark theme.
++     * @hide */
++    public static final int FORCE_INK_DARK = 4;
++
+     /** @hide */
+     @IntDef({
+         NONE,
+         FORCE_DARK,
+         FORCE_INVERT_COLOR_DARK,
++        FORCE_INK_LIGHT,
++        FORCE_INK_DARK,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     public @interface ForceDarkTypeDef {}
+diff --git a/libs/hwui/CanvasTransform.cpp b/libs/hwui/CanvasTransform.cpp
+index e8bf03b..c7e34bb 100644
+--- a/libs/hwui/CanvasTransform.cpp
++++ b/libs/hwui/CanvasTransform.cpp
+@@ -21,8 +21,10 @@
+ #include <SkColorFilter.h>
+ #include <SkGradientShader.h>
+ #include <SkHighContrastFilter.h>
++#include <SkData.h>
+ #include <SkPaint.h>
+ #include <SkShader.h>
++#include <SkRuntimeEffect.h>
+ #include <log/log.h>
+ 
+ #include <algorithm>
+@@ -61,6 +63,36 @@ SkColor4f invert(SkColor4f color) {
+     return LabToSRGB(lab, color.fA);
+ }
+ 
++// Kompakt: how pale a colour is, 0 to 1: its luminance less a share of its saturation, so a
++// strong colour (WhatsApp green, Signal blue) counts as ink and only pastels and light greys as
++// paper. The same sum runs on the GPU in kInkIconSkSL.
++static float paleness(SkColor4f c) {
++    const float luma = 0.2126f * c.fR + 0.7152f * c.fG + 0.0722f * c.fB;
++    const float chroma = std::max({c.fR, c.fG, c.fB}) - std::min({c.fR, c.fG, c.fB});
++    return luma - 0.6f * chroma;
++}
++
++// Kompakt: a fill: paper (pale) is white, everything else black; alpha is kept.
++static SkColor4f ink(SkColor4f color) {
++    SkColor4f out = paleness(color) > 0.5f ? SkColors::kWhite : SkColors::kBlack;
++    out.fA = color.fA;
++    return out;
++}
++
++// Kompakt: text and icons are the theme's ink, unless they are the paper's opposite
++// (white text on a dark bubble, a dark glyph in a dark theme).
++static bool inkForegroundIsBlack(ColorTransform transform, SkColor4f color) {
++    const float p = paleness(color);
++    return transform == ColorTransform::InkDark ? p <= 0.1f : p < 0.9f;
++}
++
++SkColor4f inkTextColor(ColorTransform transform, SkColor4f color) {
++    SkColor4f out = inkForegroundIsBlack(transform, color) ? SkColors::kBlack : SkColors::kWhite;
++    // Faded text is still text: full ink, unless it is meant to be invisible.
++    out.fA = color.fA > 0.05f ? 1.0f : color.fA;
++    return out;
++}
++
+ SkColor4f transformColor(ColorTransform transform, SkColor4f color) {
+     switch (transform) {
+         case ColorTransform::Light:
+@@ -69,6 +101,9 @@ SkColor4f transformColor(ColorTransform transform, SkColor4f color) {
+             return makeDark(color);
+         case ColorTransform::Invert:
+             return invert(color);
++        case ColorTransform::InkLight:
++        case ColorTransform::InkDark:
++            return ink(color);
+         default:
+             return color;
+     }
+@@ -160,7 +195,57 @@ bool transformPaint(ColorTransform transform, SkPaint* paint) {
+     return true;
+ }
+ 
++// Kompakt: a bitmap keeps its pixels under ink; only a tint (a colour-mode filter) is inked,
++// as a foreground: an icon's tint takes the theme's ink like text.
++static bool inkTint(ColorTransform transform, SkPaint* paint) {
++    SkColor color;
++    SkBlendMode mode;
++    if (paint->getColorFilter() && paint->getColorFilter()->asAColorMode(&color, &mode)) {
++        const SkColor4f in = SkColor4f::FromColor(color);
++        SkColor4f out = inkForegroundIsBlack(transform, in) ? SkColors::kBlack : SkColors::kWhite;
++        out.fA = in.fA;
++        paint->setColorFilter(SkColorFilters::Blend(out, nullptr, mode));
++        return true;
++    }
++    return false;
++}
++
++// Kompakt: an untinted icon's own colours, per pixel, by the foreground rule. Colours come in
++// premultiplied; dividing out alpha keeps the soft edge of each shape.
++static constexpr char kInkIconSkSL[] = R"(
++    uniform half dark;
++    half4 main(half4 c) {
++        if (c.a <= 0) return c;
++        half3 rgb = c.rgb / c.a;
++        half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
++        half chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
++        half p = luma - 0.6 * chroma;
++        half white = dark > 0.5 ? step(0.1001, p) : step(0.9, p);
++        return half4(half3(white) * c.a, c.a);
++    }
++)";
++
++static sk_sp<SkColorFilter> inkIconFilter(bool dark) {
++    static const sk_sp<SkRuntimeEffect> effect = [] {
++        auto [e, error] = SkRuntimeEffect::MakeForColorFilter(SkString(kInkIconSkSL));
++        if (!e) ALOGE("Kompakt ink: icon filter: %s", error.c_str());
++        return e;
++    }();
++    if (!effect) return nullptr;
++    const float uniform = dark ? 1.0f : 0.0f;
++    return effect->makeColorFilter(SkData::MakeWithCopy(&uniform, sizeof(uniform)));
++}
++
++void inkVectorPaint(ColorTransform transform, SkPaint* paint) {
++    if (inkTint(transform, paint)) return;
++    sk_sp<SkColorFilter> filter = inkIconFilter(transform == ColorTransform::InkDark);
++    if (filter) paint->setColorFilter(filter->makeComposed(paint->refColorFilter()));
++}
++
+ bool transformPaint(ColorTransform transform, SkPaint* paint, BitmapPalette palette) {
++    if (isInk(transform)) {
++        return inkTint(transform, paint);
++    }
+     bool shouldInvert = false;
+     if (transform == ColorTransform::Invert) {
+         if (palette != BitmapPalette::GrayScale && palette != BitmapPalette::Barcode &&
+diff --git a/libs/hwui/CanvasTransform.h b/libs/hwui/CanvasTransform.h
+index 1089941..85d02e6 100644
+--- a/libs/hwui/CanvasTransform.h
++++ b/libs/hwui/CanvasTransform.h
+@@ -41,9 +41,22 @@ enum class ColorTransform {
+     None,
+     Light,
+     Dark,
+-    Invert
++    Invert,
++    // Kompakt: colours to black or white; text to the theme's ink.
++    InkLight,
++    InkDark
+ };
+ 
++inline bool isInk(ColorTransform transform) {
++    return transform == ColorTransform::InkLight || transform == ColorTransform::InkDark;
++}
++
++// Kompakt: the colour text takes under an ink transform.
++SkColor4f inkTextColor(ColorTransform transform, SkColor4f color);
++
++// Kompakt: a vector icon under an ink transform: its tint inked, or its greys pushed to ink.
++void inkVectorPaint(ColorTransform transform, SkPaint* paint);
++
+ // True if the paint was modified, false otherwise
+ bool transformPaint(ColorTransform transform, SkPaint* paint);
+ 
+diff --git a/libs/hwui/RecordingCanvas.cpp b/libs/hwui/RecordingCanvas.cpp
+index a63b1f9..2358f5c 100644
+--- a/libs/hwui/RecordingCanvas.cpp
++++ b/libs/hwui/RecordingCanvas.cpp
+@@ -1239,6 +1239,16 @@ template<>
+ constexpr color_transform_fn colorTransformForOp<DrawTextBlob>() {
+     return [](const void *opRaw, ColorTransform transform) {
+         const DrawTextBlob *op = reinterpret_cast<const DrawTextBlob*>(opRaw);
++        if (isInk(transform)) {
++            // Kompakt: text in full ink; the paint's shader and tint go to ink first.
++            SkPaint* paint = const_cast<SkPaint*>(static_cast<const SkPaint*>(&op->paint));
++            const SkColor4f original = paint->getColor4f();
++            transformPaint(transform, paint);
++            // A gradient would win over the colour: text is one ink.
++            paint->setShader(nullptr);
++            paint->setColor(inkTextColor(transform, original));
++            return;
++        }
+         if (transform == ColorTransform::Invert) {
+             // Invert the colors no matter the usages of the ops to guarantee the contrast between
+             // ops when we perform a full force invert
+@@ -1270,6 +1280,20 @@ constexpr color_transform_fn colorTransformForOp<DrawRippleDrawable>() {
+     };
+ }
+ 
++template <>
++constexpr color_transform_fn colorTransformForOp<DrawVectorDrawable>() {
++    return [](const void* opRaw, ColorTransform transform) {
++        const DrawVectorDrawable* op = reinterpret_cast<const DrawVectorDrawable*>(opRaw);
++        SkPaint* paint = const_cast<SkPaint*>(static_cast<const SkPaint*>(&op->paint));
++        // Kompakt: an icon is drawn in ink; a bitmap keeps its pixels.
++        if (isInk(transform)) {
++            inkVectorPaint(transform, paint);
++            return;
++        }
++        transformPaint(transform, paint, op->palette);
++    };
++}
++
+ #define X(T) colorTransformForOp<T>(),
+ static const color_transform_fn color_transform_fns[] = {
+ #include "DisplayListOps.in"
+diff --git a/libs/hwui/RenderNode.cpp b/libs/hwui/RenderNode.cpp
+index 575d47b..6569484 100644
+--- a/libs/hwui/RenderNode.cpp
++++ b/libs/hwui/RenderNode.cpp
+@@ -439,6 +439,14 @@ void RenderNode::gatherColorAreasForSubtree(ColorArea& target, bool isModeFull)
+ }
+ 
+ void RenderNode::handleForceDark(android::uirenderer::TreeInfo* info) {
++    // Kompakt: an ink app takes the ink transform on every node, whatever its usage.
++    if (CC_UNLIKELY(info && (info->forceDarkType == ForceDarkType::FORCE_INK_LIGHT ||
++                             info->forceDarkType == ForceDarkType::FORCE_INK_DARK))) {
++        mDisplayList.applyColorTransform(info->forceDarkType == ForceDarkType::FORCE_INK_LIGHT
++                                                 ? ColorTransform::InkLight
++                                                 : ColorTransform::InkDark);
++        return;
++    }
+     if (CC_UNLIKELY(info && isForceInvertDark(*info))) {
+         ColorTransform transform;
+         if (usageHint() == UsageHint::NavigationBarBackground) {
+diff --git a/libs/hwui/utils/ForceDark.h b/libs/hwui/utils/ForceDark.h
+index ecfe41f..7ed628c 100644
+--- a/libs/hwui/utils/ForceDark.h
++++ b/libs/hwui/utils/ForceDark.h
+@@ -28,7 +28,14 @@ namespace uirenderer {
+  * This should stay in sync with the java @IntDef in
+  * frameworks/base/graphics/java/android/graphics/ForceDarkType.java
+  */
+-enum class ForceDarkType : uint8_t { NONE = 0, FORCE_DARK = 1, FORCE_INVERT_COLOR_DARK = 2 };
++// Kompakt: FORCE_INK_* draw every colour as black or white; the suffix is the app's theme.
++enum class ForceDarkType : uint8_t {
++    NONE = 0,
++    FORCE_DARK = 1,
++    FORCE_INVERT_COLOR_DARK = 2,
++    FORCE_INK_LIGHT = 3,
++    FORCE_INK_DARK = 4
++};
+ 
+ } /* namespace uirenderer */
+ } /* namespace android */
+-- 
+2.56.0
+

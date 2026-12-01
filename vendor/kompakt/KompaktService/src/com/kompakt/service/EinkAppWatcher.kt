@@ -64,6 +64,10 @@ object EinkAppWatcher {
         if (pkg == last) return
         last = pkg
         foreground = pkg
+        // SpeedGuard: an app held closed is free again once it is opened.
+        BackgroundGuard.opened(pkg)
+        // E-reader mode: the driver waits for SystemUI's page while a reading app is in front.
+        SleepImage.syncDefer(context)
 
         AppInvert.apply(context, pkg)
         // Before the mode: a mode change repaints the whole screen, in the new pattern.

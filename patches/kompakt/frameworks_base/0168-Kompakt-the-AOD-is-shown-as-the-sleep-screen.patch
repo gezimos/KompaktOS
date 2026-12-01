@@ -1,0 +1,537 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 23:30:00 +0200
+Subject: [PATCH] Kompakt: the AOD is shown as the sleep screen
+
+The display is off while dozing, never in DOZE or DOZE_SUSPEND. On every AOD
+tick the shade is drawn into a picture (KompaktAodCapture), written to the
+e-ink driver's sleep_image and painted on the sleeping panel through
+sleep_image_repaint. The lock no longer asks the loader for a clear: the
+driver clears before it paints the sleep screen.
+
+A doze's first picture is taken once the AOD has stopped drawing, and the display
+is turned off once it is drawn: the write lands during the driver's clear.
+
+The lock screen wallpaper (home's when the lock has none) is drawn under the
+shade, as the display composed it; kompakt_aod_wallpaper 0 leaves it out. Then the
+AOD scrim behind is paper, not clear, so the live AOD the panel shows before the
+display goes off has no wallpaper either.
+
+On auto a change in the shade while dozing, a notification for one, is painted
+too: the display is off, so the shade is laid out but never drawn, and its
+pre-draw is the signal (KompaktAodCapture.contentChanged), at most one picture
+every 10 s.
+---
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeScreenState.java
+@@ -142,6 +142,9 @@
+             // Make sure not to apply the screen state after DozeService was destroyed.
+             mPendingScreenState = Display.STATE_UNKNOWN;
+             mHandler.removeCallbacks(mApplyPendingScreenState);
++            // Kompakt: a display-off still waiting for the AOD's picture is dropped.
++            mAodGeneration++;
++            mAodOffPending = false;
+ 
+             applyScreenState(screenState);
+             mWakeLock.setAcquired(false);
+@@ -230,39 +233,47 @@
+         mPendingScreenState = Display.STATE_UNKNOWN;
+     }
+ 
+-    /** Kompakt, e-ink: AOD paints in DOZE, then drops to DOZE_SUSPEND to sleep.
+-     * Never stay in DOZE: meink stays in AOD and the panel freezes. */
+-    private static final long AOD_PAINT_MS = 2000;
+-
+-    private final Runnable mDropToDozeSuspend =
+-            () -> applyScreenStateNow(Display.STATE_DOZE_SUSPEND);
+-
+     private boolean mAodSuspended;
++    private boolean mAodOffPending;
++    private int mAodGeneration;
+ 
+     /** Kompakt: true while AOD sleeps in DOZE_SUSPEND, so new frames are not painted. */
+     public boolean isAodSuspended() {
+         return mAodSuspended;
+     }
+ 
+-    /** Repaint the AOD clock: bump to DOZE, then settle back to DOZE_SUSPEND. */
++    /** Kompakt: the AOD is the sleep screen (KompaktAodCapture); the tick that follows draws it. */
+     public void bumpForAodPaint() {
+-        applyScreenState(Display.STATE_DOZE_SUSPEND);
+     }
+ 
+     private void applyScreenState(int screenState) {
+-        if (screenState == Display.STATE_DOZE_SUSPEND) {
+-            applyScreenStateNow(Display.STATE_DOZE);
+-            mHandler.removeCallbacks(mDropToDozeSuspend);
+-            mHandler.postDelayed(mDropToDozeSuspend, AOD_PAINT_MS);
+-            return;
+-        }
+-        mHandler.removeCallbacks(mDropToDozeSuspend);
+         applyScreenStateNow(screenState);
+     }
+ 
+     private void applyScreenStateNow(int screenState) {
+         if (screenState != Display.STATE_UNKNOWN) {
+-            mAodSuspended = screenState == Display.STATE_DOZE_SUSPEND;
++            // Kompakt: the display is off while dozing; the e-ink driver shows the AOD's picture.
++            final boolean aod = screenState == Display.STATE_DOZE_SUSPEND
++                    || screenState == Display.STATE_DOZE;
++            if (aod && mAodOffPending) return;
++            if (aod && !mAodSuspended) {
++                // The picture goes to the driver first, then the display is turned off.
++                mAodSuspended = true;
++                mAodOffPending = true;
++                mPendingScreenState = Display.STATE_UNKNOWN;
++                mWakeLock.setAcquired(true);
++                final int generation = ++mAodGeneration;
++                KompaktAodCapture.beforeOff(() -> {
++                    if (generation != mAodGeneration) return;
++                    mAodOffPending = false;
++                    applyScreenStateNow(Display.STATE_DOZE);
++                });
++                return;
++            }
++            if (!aod) mAodGeneration++;
++            mAodSuspended = aod;
++            mAodOffPending = false;
++            if (aod) screenState = Display.STATE_OFF;
+             if (DEBUG) Log.d(TAG, "setDozeScreenState(" + screenState + ")");
+             mDozeService.setDozeScreenState(screenState);
+             mDozeInteractor.setDozeScreenState(screenState);
+--- a/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/KompaktAodCapture.java
+@@ -0,0 +1,340 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.doze;
++
++import android.app.ActivityManager;
++import android.app.WallpaperManager;
++import android.content.Context;
++import android.content.res.Configuration;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.PowerManager;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.provider.Settings;
++import android.util.Log;
++import android.view.View;
++import android.view.ViewTreeObserver;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.util.Arrays;
++
++/**
++ * Kompakt: the AOD is shown as the sleep screen. The display is off while dozing; the shade,
++ * which holds the AOD, is drawn into a picture that goes to the e-ink driver's sleep_image,
++ * and the driver paints it on the sleeping panel.
++ */
++public final class KompaktAodCapture {
++    private static final String TAG = "KompaktAod";
++    private static final String NODE = "/sys/einkinfo/sleep_image";
++    private static final String REPAINT = "/sys/einkinfo/sleep_image_repaint";
++    private static final int W = 480;
++    private static final int H = 800;
++    // The layout a tick asked for has run by then; ticks closer together make one picture.
++    private static final long SETTLE_MS = 150;
++    private static final long WAKE_MS = 4000;
++    // A doze's first picture waits for the AOD to stop drawing, this long at most.
++    private static final long FIRST_SETTLE_MAX_MS = 300;
++    private static final long FIRST_SETTLE_MS = 50;
++    // The display is turned off without a picture after this.
++    private static final long FIRST_TIMEOUT_MS = 1000;
++
++    // Auto: a change in the shade is painted, this long after the last picture at the earliest.
++    private static final long CONTENT_GAP_MS = 10000;
++    // A tick's own layout is not a change.
++    private static final long TICK_QUIET_MS = 500;
++    // Settings.Secure, minutes between repaints; 0 is auto: the clock and what changes.
++    private static final String KEY_REFRESH = "kompakt_aod_refresh";
++    // Settings.Secure, written by the Kompakt app: 0 leaves the lock screen wallpaper out.
++    private static final String KEY_WALLPAPER = "kompakt_aod_wallpaper";
++
++    private static KompaktAodCapture sInstance;
++
++    private final Context mContext;
++    private final Handler mMain;
++    private final Handler mBg;
++    private final PowerManager.WakeLock mWakeLock;
++    private final int[] mPixels = new int[W * H];
++    private final View mShade;
++    private View mRoot;
++    private int mLastHash;
++    private boolean mHasLast;
++    private boolean mFirstSent;
++    private long mFirstDeadline;
++    private long mLastCapture;
++    private long mQuietUntil;
++    private Runnable mAfterFirst;
++    private ViewTreeObserver mObserved;
++    // The lock screen wallpaper at the panel's size, and the wallpaper ids it was made from.
++    private volatile Bitmap mWallpaper;
++    private long mWallpaperKey = Long.MIN_VALUE;
++
++    private final Runnable mCapture = this::capture;
++    private final Runnable mFirstDone = this::firstDone;
++    private final ViewTreeObserver.OnDrawListener mOnDraw = this::onDraw;
++
++    public KompaktAodCapture(Context context, Handler main, View shade) {
++        mContext = context;
++        mShade = shade;
++        sInstance = this;
++        mMain = main;
++        HandlerThread thread = new HandlerThread("KompaktAod");
++        thread.start();
++        mBg = new Handler(thread.getLooper());
++        mWakeLock = context.getSystemService(PowerManager.class)
++                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SystemUI:KompaktAod");
++        mWakeLock.setReferenceCounted(false);
++        mBg.post(this::loadWallpaper);
++    }
++
++    /** Background thread: the lock screen wallpaper (else home's), cut to the panel, once per change. */
++    private void loadWallpaper() {
++        final WallpaperManager wm = mContext.getSystemService(WallpaperManager.class);
++        if (wm == null) return;
++        try {
++            final int user = ActivityManager.getCurrentUser();
++            final int lockId = wm.getWallpaperIdForUser(WallpaperManager.FLAG_LOCK, user);
++            final int homeId = wm.getWallpaperIdForUser(WallpaperManager.FLAG_SYSTEM, user);
++            final long key = ((long) user << 48) ^ ((long) lockId << 24) ^ homeId;
++            if (key == mWallpaperKey) return;
++            final int which = lockId > 0 ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM;
++            Bitmap full = null;
++            // A live wallpaper has no picture: the paper shows.
++            if (wm.getWallpaperInfo(which, user) == null) {
++                full = wm.getBitmapAsUser(user, false, which, which == WallpaperManager.FLAG_SYSTEM);
++                // The manager keeps its own full-size copy; ours is the panel's size.
++                wm.forgetLoadedWallpaper();
++            }
++            mWallpaper = full == null ? null : fill(full);
++            mWallpaperKey = key;
++        } catch (RuntimeException | OutOfMemoryError e) {
++            Log.w(TAG, "wallpaper: " + e);
++            mWallpaper = null;
++        }
++    }
++
++    /** Centre crop to W x H, as the lock screen shows it. */
++    private static Bitmap fill(Bitmap src) {
++        final float scale = Math.max(W / (float) src.getWidth(), H / (float) src.getHeight());
++        final int cw = Math.round(W / scale), ch = Math.round(H / scale);
++        final int x = (src.getWidth() - cw) / 2, y = (src.getHeight() - ch) / 2;
++        final Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
++        new Canvas(out).drawBitmap(src, new Rect(x, y, x + cw, y + ch), new Rect(0, 0, W, H),
++                new Paint(Paint.FILTER_BITMAP_FLAG));
++        return out;
++    }
++
++    /** A doze starts: its first picture always goes out. */
++    public void reset() {
++        mHasLast = false;
++        mFirstSent = false;
++        mFirstDeadline = 0;
++    }
++
++    /**
++     * The display is about to be turned off for the AOD: {@code then} runs once the doze's
++     * first picture is drawn; the driver's power-down paint waits for its write. Main thread.
++     */
++    public static void beforeOff(Runnable then) {
++        final KompaktAodCapture capture = sInstance;
++        if (capture == null || capture.mFirstSent) {
++            then.run();
++            return;
++        }
++        capture.mAfterFirst = then;
++        if (!capture.mMain.hasCallbacks(capture.mCapture)) {
++            capture.request(capture.mShade);
++        }
++        capture.mMain.removeCallbacks(capture.mFirstDone);
++        capture.mMain.postDelayed(capture.mFirstDone, FIRST_TIMEOUT_MS);
++    }
++
++    private void firstDone() {
++        mMain.removeCallbacks(mFirstDone);
++        mFirstSent = true;
++        final Runnable then = mAfterFirst;
++        mAfterFirst = null;
++        if (then != null) then.run();
++    }
++
++    // The AOD is still drawing: the picture waits for it.
++    private void onDraw() {
++        if (mFirstSent || !mMain.hasCallbacks(mCapture)) return;
++        if (SystemClock.uptimeMillis() + FIRST_SETTLE_MS > mFirstDeadline) return;
++        mMain.removeCallbacks(mCapture);
++        mMain.postDelayed(mCapture, FIRST_SETTLE_MS);
++    }
++
++    private void unobserve() {
++        if (mObserved != null && mObserved.isAlive()) mObserved.removeOnDrawListener(mOnDraw);
++        mObserved = null;
++    }
++
++    /** The doze is over: nothing more is drawn. Main thread. */
++    public void stop() {
++        mMain.removeCallbacks(mCapture);
++        unobserve();
++    }
++
++    /**
++     * The shade laid out by itself while dozing, a notification for one: on auto its picture
++     * follows. The display is off, so nothing is drawn and only the layout tells. Main thread.
++     */
++    public void contentChanged(View shade) {
++        if (!mFirstSent || mMain.hasCallbacks(mCapture)) return;
++        final long now = SystemClock.uptimeMillis();
++        if (now < mQuietUntil) return;
++        if (Settings.Secure.getIntForUser(mContext.getContentResolver(), KEY_REFRESH, 0,
++                ActivityManager.getCurrentUser()) != 0) {
++            return;
++        }
++        mRoot = shade.getRootView();
++        final long wait = Math.max(SETTLE_MS, mLastCapture + CONTENT_GAP_MS - now);
++        mWakeLock.acquire(wait + WAKE_MS);
++        mMain.postDelayed(mCapture, wait);
++        Log.i(TAG, "content changed, picture in " + wait + " ms");
++    }
++
++    /** The shade was asked to lay out for the AOD: its picture follows. Main thread. */
++    public void request(View shade) {
++        // The window's root: with the scene container the AOD is drawn there, not in the legacy shade.
++        mRoot = shade.getRootView();
++        mQuietUntil = SystemClock.uptimeMillis() + TICK_QUIET_MS;
++        mWakeLock.acquire(WAKE_MS);
++        mBg.post(this::loadWallpaper);
++        mMain.removeCallbacks(mCapture);
++        mMain.postDelayed(mCapture, mFirstSent ? SETTLE_MS : FIRST_SETTLE_MS);
++        if (!mFirstSent && mObserved == null) {
++            mFirstDeadline = SystemClock.uptimeMillis() + FIRST_SETTLE_MAX_MS;
++            mObserved = mRoot.getViewTreeObserver();
++            mObserved.addOnDrawListener(mOnDraw);
++        }
++    }
++
++    private void capture() {
++        unobserve();
++        mLastCapture = SystemClock.uptimeMillis();
++        final View root = mRoot;
++        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) {
++            Log.w(TAG, "nothing to draw");
++            firstDone();
++            return;
++        }
++        // The paper takes the ink's surface: the wallpaper's darkness, or dark mode without one.
++        final boolean night = com.android.systemui.wallpapers.KompaktInk.isDarkSurface(mContext);
++        final Bitmap bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
++        final Canvas canvas = new SoftCanvas(bitmap);
++        // The wallpaper is another window: it is drawn first, as the display composed it.
++        canvas.drawColor(night ? Color.BLACK : Color.WHITE);
++        final Bitmap wallpaper = mWallpaper;
++        if (wallpaper != null && Settings.Secure.getIntForUser(mContext.getContentResolver(),
++                KEY_WALLPAPER, 1, ActivityManager.getCurrentUser()) != 0) {
++            canvas.drawBitmap(wallpaper, 0, 0, null);
++        }
++        canvas.scale(W / (float) root.getWidth(), H / (float) root.getHeight());
++        try {
++            root.draw(canvas);
++        } catch (RuntimeException e) {
++            Log.e(TAG, "the shade did not draw", e);
++            bitmap.recycle();
++            firstDone();
++            return;
++        }
++        bitmap.getPixels(mPixels, 0, W, 0, 0, W, H);
++        final int hash = Arrays.hashCode(mPixels);
++        if (mHasLast && hash == mLastHash) {
++            bitmap.recycle();
++            firstDone();
++            return;
++        }
++        mLastHash = hash;
++        mHasLast = true;
++        final int[] pixels = mPixels.clone();
++        final Bitmap dump = SystemProperties.getBoolean("persist.sys.kompakt.aod_dump", false)
++                ? bitmap : null;
++        if (dump == null) bitmap.recycle();
++        mWakeLock.acquire(WAKE_MS);
++        mBg.post(() -> send(pixels, dump));
++        // Drawn: the display can go off, the write lands during the driver's clear.
++        firstDone();
++    }
++
++    /** A notification's picture may be a hardware bitmap, which a software canvas refuses: left out. */
++    private static final class SoftCanvas extends Canvas {
++        SoftCanvas(Bitmap bitmap) {
++            super(bitmap);
++        }
++
++        private static boolean hardware(Bitmap b) {
++            return b != null && b.getConfig() == Bitmap.Config.HARDWARE;
++        }
++
++        @Override
++        public void drawBitmap(Bitmap b, float left, float top, Paint p) {
++            if (!hardware(b)) super.drawBitmap(b, left, top, p);
++        }
++
++        @Override
++        public void drawBitmap(Bitmap b, Rect src, Rect dst, Paint p) {
++            if (!hardware(b)) super.drawBitmap(b, src, dst, p);
++        }
++
++        @Override
++        public void drawBitmap(Bitmap b, Rect src, android.graphics.RectF dst, Paint p) {
++            if (!hardware(b)) super.drawBitmap(b, src, dst, p);
++        }
++
++        @Override
++        public void drawBitmap(Bitmap b, android.graphics.Matrix matrix, Paint p) {
++            if (!hardware(b)) super.drawBitmap(b, matrix, p);
++        }
++    }
++
++    /** The driver's frame: 16 greys in four bytes a pixel, turned half a circle. */
++    private void send(int[] pixels, Bitmap dump) {
++        final byte[] frame = new byte[W * H * 4];
++        for (int i = 0; i < W * H; i++) {
++            final int p = pixels[i];
++            final int luma = (299 * ((p >> 16) & 0xff) + 587 * ((p >> 8) & 0xff)
++                    + 114 * (p & 0xff)) / 1000;
++            final byte g = (byte) (((luma * 15 + 127) / 255) * 17);
++            final int o = (W * H - 1 - i) * 4;
++            frame[o] = g;
++            frame[o + 1] = g;
++            frame[o + 2] = g;
++            frame[o + 3] = (byte) 0xff;
++        }
++        try (FileOutputStream out = new FileOutputStream(NODE)) {
++            out.write(frame);
++        } catch (IOException e) {
++            Log.w(TAG, "sleep_image: " + e.getMessage());
++            return;
++        }
++        // Awake or mid power-down the driver refuses: the power-down paint shows it instead.
++        try (FileOutputStream out = new FileOutputStream(REPAINT)) {
++            out.write('1');
++            Log.i(TAG, "painted");
++        } catch (IOException e) {
++            Log.i(TAG, "written, not repainted (" + e.getMessage() + ")");
++        }
++        if (dump != null) {
++            final File file = new File(mContext.getCacheDir(), "kompakt_aod.png");
++            try (FileOutputStream out = new FileOutputStream(file)) {
++                dump.compress(Bitmap.CompressFormat.PNG, 100, out);
++            } catch (IOException e) {
++                Log.w(TAG, "dump: " + e.getMessage());
++            }
++            dump.recycle();
++        }
++    }
++}
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeParameters.java
+@@ -115,9 +115,7 @@
+ 
+                 @Override
+                 public void onStartedGoingToSleep(int why) {
+-                    if (getAlwaysOn()) {
+-                        writeEinkLockClear("1");
+-                    }
++                    // Kompakt: the AOD is the sleep screen now, and the driver clears before it paints that.
+                 }
+ 
+                 @Override
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeServiceHost.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DozeServiceHost.java
+@@ -125,6 +125,7 @@
+     private final CoroutineScope mScope;
+     private Job mUdfpsScreenOffFingerprintPulseEventCollectingJob = null;
+     private final Context mContext;
++    private com.android.systemui.doze.KompaktAodCapture mAodCapture;
+     private final AmbientDisplayConfiguration mAmbientDisplayConfiguration;
+     private final AodDimInteractor mAodDimInteractor;
+ 
+@@ -190,6 +191,17 @@
+         mStatusBarKeyguardViewManager = statusBarKeyguardViewManager;
+         mNotificationShadeWindowViewController = notificationShadeWindowViewController;
+         mAmbientIndicationContainer = ambientIndicationContainer;
++        mAodCapture = new com.android.systemui.doze.KompaktAodCapture(mContext,
++                new android.os.Handler(android.os.Looper.getMainLooper()),
++                notificationShadeWindowViewController.getView());
++        // Kompakt: with the display off the shade is laid out but not drawn; the layout tells of a change.
++        notificationShadeWindowViewController.getView().getViewTreeObserver().addOnPreDrawListener(
++                () -> {
++                    if (mDozingRequested && mAodCapture != null) {
++                        mAodCapture.contentChanged(mNotificationShadeWindowViewController.getView());
++                    }
++                    return true;
++                });
+         // Kompakt: tell doze when AOD content changes, so the e-ink panel can paint it.
+         notificationShadeWindowViewController.getView().getViewTreeObserver().addOnDrawListener(
+                 () -> {
+@@ -273,6 +285,7 @@
+     public void startDozing() {
+         if (!mDozingRequested) {
+             mDozingRequested = true;
++            if (mAodCapture != null) mAodCapture.reset();
+             updateDozing();
+             startCollectingScreenOffFingerprintPulseEvents();
+             mDozeLog.traceDozing(mStatusBarStateController.isDozing());
+@@ -369,6 +382,7 @@
+     public void stopDozing() {
+         if (mDozingRequested) {
+             mDozingRequested = false;
++            if (mAodCapture != null) mAodCapture.stop();
+             updateDozing();
+             stopCollectingUsUdfpsScreenOffPulseEvents();
+             mDozeLog.traceDozing(mStatusBarStateController.isDozing());
+@@ -401,6 +415,11 @@
+             if (shade != null) {
+                 shade.requestLayout();
+                 shade.invalidate();
++                // Kompakt: the AOD is shown as the sleep screen.
++                if (mDozingRequested && mAodCapture != null
++                        && mAmbientDisplayConfiguration.alwaysOnEnabled(mContext.getUserId())) {
++                    mAodCapture.request(shade);
++                }
+             }
+             return Unit.INSTANCE;
+         });
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimState.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimState.java
+@@ -267,9 +267,20 @@
+ 
+             mBehindTint = mBackgroundColor;
+             mBehindAlpha = ScrimController.TRANSPARENT;
++            // Kompakt: with the AOD wallpaper off the live AOD covers it in paper too, as the sleep picture does.
++            final boolean paper = mScrimBehind != null && android.provider.Settings.Secure.getIntForUser(
++                    mScrimBehind.getContext().getContentResolver(), "kompakt_aod_wallpaper", 1,
++                    android.app.ActivityManager.getCurrentUser()) == 0;
++            if (paper) {
++                // The paper takes the ink's surface, so the AOD's ink is never on its own colour.
++                final boolean night = com.android.systemui.wallpapers.KompaktInk.isDarkSurface(
++                        mScrimBehind.getContext());
++                mBehindTint = night ? Color.BLACK : Color.WHITE;
++                mBehindAlpha = 1f;
++            }
+ 
+             mAnimationDuration = ScrimController.ANIMATION_DURATION_LONG;
+-            if (previousState == OFF) {
++            if (previousState == OFF || paper) {
+                 mAnimateChange = false;
+             } else {
+                 // DisplayPowerManager may blank the screen for us, or we might blank it by

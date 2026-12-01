@@ -1,0 +1,23 @@
+// Kompakt Sleep: the sleep screen's app. No launcher icon: the Kompakt app's
+// Display, Sleep screen row opens it. Signed with its own key (kompaktsleep, beside
+// the release keys), so an update can also ship as an APK outside the ROM.
+android_app {
+    name: "KompaktSleep",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    certificate: "kompaktsleep",
+    optimize: {
+        enabled: false,
+    },
+    required: ["default-permissions_com.kompakt.sleep.xml"],
+}
+
+// Book cover reads KOReader's cover from the shared storage, AOD 2.0 the calendar. Granted again with each build number.
+prebuilt_etc {
+    name: "default-permissions_com.kompakt.sleep.xml",
+    sub_dir: "default-permissions",
+    src: "default-permissions_com.kompakt.sleep.xml",
+    filename_from_src: true,
+}

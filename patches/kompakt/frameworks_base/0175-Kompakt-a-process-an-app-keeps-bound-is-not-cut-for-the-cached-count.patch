@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 13:10:00 +0200
+Subject: [PATCH] Kompakt: a process an app keeps bound is not cut for the
+ cached count
+
+Our overlay keeps 32 cached processes (Android 16's own limit is 1024),
+which leaves room for 16 cached apps. A process with no screen of its own
+that an app with a screen is bound to counts as one of them, and the LRU
+list puts it under every app of another uid. With 16 apps cached it is
+number 17 the moment it starts and is killed at once.
+
+Google Maps binds Android Auto's GearheadCarStartupService with
+BIND_AUTO_CREATE | BIND_WAIVE_PRIORITY and binds again when it dies, so
+the process was started and killed up to five times a second for two
+minutes after every Maps launch: 606 starts in a 24 minute test.
+
+Such a process now lives as long as the app that binds it. When that app
+goes, the binding goes, the process becomes an empty one and the empty
+limit applies to it.
+---
+ services/core/java/com/android/server/am/OomAdjuster.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/core/java/com/android/server/am/OomAdjuster.java b/services/core/java/com/android/server/am/OomAdjuster.java
+--- a/services/core/java/com/android/server/am/OomAdjuster.java
++++ b/services/core/java/com/android/server/am/OomAdjuster.java
+@@ -1150,6 +1150,12 @@
+                     case ActivityManager.PROCESS_STATE_CACHED_ACTIVITY_CLIENT:
+                         mNumCachedHiddenProcs++;
+                         numCached++;
++                        // Kompakt: a process an app keeps bound is not cut for the count.
++                        if (app.getCurProcState()
++                                == ActivityManager.PROCESS_STATE_CACHED_ACTIVITY_CLIENT) {
++                            numCachedExtraGroup++;
++                            break;
++                        }
+                         final int connectionGroup = psr.getConnectionGroup();
+                         if (connectionGroup != 0) {
+                             if (lastCachedGroupUid == app.getApplicationUid()
+--
+2.43.0

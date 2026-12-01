@@ -3,10 +3,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.service"
     android:sharedUserId="android.uid.system"
-    android:versionCode="403"
+    android:versionCode="437"
     android:versionName="363">
 
     <!-- uid system is what makes the sysfs writes possible at all. -->
+
+    <!-- Locked in a reading app, its volume keys: from PhoneWindowManager here, from here to the app. System only. -->
+    <protected-broadcast android:name="com.kompakt.service.action.READER_KEY" />
+    <protected-broadcast android:name="com.kompakt.reader.action.KEY" />
+
+    <!-- An app that asks for it can be picked as the sleep screen's source (Sleep, Shows). -->
+    <permission
+        android:name="com.kompakt.permission.SET_SLEEP_SCREEN"
+        android:label="@string/sleep_api_permission"
+        android:protectionLevel="normal" />
 
     <!-- The refresh flash is a window added straight to WindowManager. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -15,12 +25,19 @@
     <!-- To enable our own notification listener. -->
     <uses-permission android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The old plain white wallpaper put back to the paper one (PaperWallpaper). -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL" />
+    <!-- Kompakt Sleep hosts At a Glance for AOD 2.0's weather (LauncherGrants). -->
+    <uses-permission android:name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
     <!-- The per-app e-ink watcher listens to the system task stack. -->
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-permission android:name="android.permission.STATUS_BAR" />
+    <!-- The lock screen going away, for the app's e-ink mode: not every unlock sends USER_PRESENT. -->
+    <uses-permission android:name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE" />
     <!-- Airplane mode is written directly rather than toggled, so the switch position and the radio state cannot. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- The auto brightness curve is the framework's brightness configuration. See LightCurve. -->
@@ -315,6 +332,22 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The sleep screen API: the sleep app writes its pictures here, Kompakt Sleep the Static one. -->
+        <provider
+            android:name=".SleepScreenProvider"
+            android:authorities="com.kompakt.sleepscreen"
+            android:exported="true" />
+
+        <!-- Locked in a reading app with its page kept, PhoneWindowManager's volume keys (frameworks_base 0172). -->
+        <receiver
+            android:name=".ReaderKeyReceiver"
+            android:exported="true"
+            android:permission="android.permission.DEVICE_POWER">
+            <intent-filter>
+                <action android:name="com.kompakt.service.action.READER_KEY" />
+            </intent-filter>
+        </receiver>
 
         <!-- The GSF id for adb, as broadcast result data. Behind DUMP, so only the
              shell and the system can ask. -->
