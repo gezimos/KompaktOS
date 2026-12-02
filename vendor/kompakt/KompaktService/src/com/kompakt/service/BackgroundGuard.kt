@@ -330,9 +330,13 @@ object BackgroundGuard {
             info.packageName !in CORE && info.packageName !in OWN && hasIcon(c, info.packageName)
 
     /** An icon in the launcher. getLaunchIntentForPackage also takes an INFO-only entry (Google Restore). */
-    fun hasIcon(c: Context, pkg: String): Boolean =
+    fun hasIcon(c: Context, pkg: String): Boolean = launcherApps(c, pkg).isNotEmpty()
+
+    /** The apps with an icon in the launcher, in one query; only [pkg] when given. */
+    fun launcherApps(c: Context, pkg: String? = null): List<ApplicationInfo> =
         c.packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0).isNotEmpty()
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0)
+            .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
 
     private fun appInfo(pkg: String): ApplicationInfo? = try {
         context.packageManager.getApplicationInfo(pkg, 0)

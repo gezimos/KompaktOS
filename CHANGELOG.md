@@ -58,6 +58,10 @@ the boot and vendor images from
   second for two minutes. That cost processor time just when the phone was
   busiest. A helper an app is connected to now stays as long as that app
   does. `patches/kompakt/frameworks_base/0175`.
+- **The app lists in the Kompakt app open faster.** Never close and the per-app
+  e-ink modes asked Android about each of the 300 or so installed packages one
+  at a time to find the hundred with an icon. They now ask once.
+  `vendor/kompakt/KompaktService` (`BackgroundGuard.kt`, `KompaktActivity.kt`).
 
 ## 1.3 (2026-11-21)
 
