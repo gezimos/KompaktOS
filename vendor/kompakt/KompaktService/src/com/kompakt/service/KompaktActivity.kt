@@ -1103,7 +1103,7 @@ class KompaktActivity : Activity() {
             Log.w(Sysfs.TAG, "frame rate: cannot set $FPS_PROP (${t.javaClass.simpleName})")
             return
         }
-        getSystemService(android.os.PowerManager::class.java)?.reboot(null)
+        Sysfs.onIo { getSystemService(android.os.PowerManager::class.java)?.reboot(null) }
     }
 
     private fun emojiColour() = android.os.SystemProperties.get(EMOJI_PROP, "") == "color"
@@ -1152,7 +1152,7 @@ class KompaktActivity : Activity() {
             Log.w(Sysfs.TAG, "emoji: cannot set $EMOJI_PROP (${t.javaClass.simpleName})")
             return
         }
-        getSystemService(android.os.PowerManager::class.java)?.reboot(null)
+        Sysfs.onIo { getSystemService(android.os.PowerManager::class.java)?.reboot(null) }
     }
 
     private fun script(): String = android.icu.util.ULocale.addLikelySubtags(
@@ -1212,7 +1212,7 @@ class KompaktActivity : Activity() {
             Log.w(Sysfs.TAG, "font: cannot set $FONT_PROP (${t.javaClass.simpleName})")
             return
         }
-        getSystemService(android.os.PowerManager::class.java)?.reboot(null)
+        Sysfs.onIo { getSystemService(android.os.PowerManager::class.java)?.reboot(null) }
     }
 
     /** The name Key Mapper shows for the key a gesture sends. */

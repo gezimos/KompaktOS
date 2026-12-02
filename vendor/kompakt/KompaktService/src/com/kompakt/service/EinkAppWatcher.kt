@@ -21,8 +21,6 @@ object EinkAppWatcher {
     /** A burst of stack changes is one check. */
     private const val SETTLE_MS = 40L
 
-    /** A flash still running: look again after this. */
-
     private var registered = false
     private var last: String? = null
     @Volatile
