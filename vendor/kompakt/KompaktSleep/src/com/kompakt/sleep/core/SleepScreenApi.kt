@@ -43,6 +43,8 @@ object SleepScreenApi {
         val aodWallpaper: Boolean = true,
         /** The lock screen clock as saved in Wallpaper & style (JSON), or null. */
         val clockFace: String? = null,
+        /** The lock screen clock's size: 1 Dynamic, 0 Small. Dynamic from a phone that does not say. */
+        val clockSize: Int = 1,
     )
 
     /** Whether this app draws the sleep screen now: picked, and Dynamic on. False on a phone without the API. */
@@ -81,7 +83,7 @@ object SleepScreenApi {
         val b = call(c, "getState", null) ?: return State()
         return State(b.getBoolean("dynamic"), b.getBoolean("dynamicSetting"), b.getString("dynamicOffBy"),
             b.getString("source"), b.getBoolean("quality"), b.getInt("aodRefresh"),
-            b.getBoolean("aodWallpaper", true), b.getString("clockFace"))
+            b.getBoolean("aodWallpaper", true), b.getString("clockFace"), b.getInt("clockSize", 1))
     }
 
     /** The AOD switch, the same one as the Quick Settings tile. Built-in app only. */

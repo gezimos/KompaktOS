@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.service"
     android:sharedUserId="android.uid.system"
-    android:versionCode="437"
+    android:versionCode="439"
     android:versionName="363">
 
     <!-- uid system is what makes the sysfs writes possible at all. -->
@@ -283,6 +283,12 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
+
+        <!-- Before the first unlock: the modem follows the offline switch. -->
+        <service
+            android:name=".ModemGateService"
+            android:directBootAware="true"
+            android:exported="false" />
 
         <!-- Watches the offline switch. -->
         <service

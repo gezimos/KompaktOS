@@ -360,6 +360,10 @@ class SleepScreenProvider : ContentProvider() {
                 putBoolean("aodWallpaper", Settings.Secure.getInt(cr, SleepImage.KEY_AOD_WALLPAPER, 1) != 0)
                 // The clock face chosen in Wallpaper & style, which a sleep app may not read itself.
                 putString("clockFace", Settings.Secure.getString(cr, "lock_screen_custom_clock_face"))
+                // Its size there: 1 Dynamic (large until notifications come), 0 Small.
+                putInt("clockSize", Settings.Secure.getInt(cr, "lockscreen_use_double_line_clock",
+                    android.content.res.Resources.getSystem().getInteger(
+                        com.android.internal.R.integer.config_doublelineClockDefault)))
             }
             "setDynamicSetting" -> SleepImage.setDynamicSetting(c, on)
             "setSource" -> {

@@ -15,12 +15,26 @@ the boot and vendor images from
   connecting. Every boot now switches calls over 4G back to MediaTek's IMS, and
   the page only offers MediaTek's IMS app. `patches/kompakt/treble_app/0006`.
 
+### Offline+
+
+- **Switching Offline+ off at the lock screen starts the modem at once.** After
+  starting with Offline+ on, the switch was only followed from the first unlock,
+  so the phone stayed without signal until then. The modem part of the switch
+  now works from the lock screen; Wi-Fi, Bluetooth and the rest of the Offline
+  tab still follow from the first unlock.
+  `vendor/kompakt/KompaktService` (`ModemGateService.kt`, `Hardware.kt`).
+
 ### Fingerprint
 
 - **A broken fingerprint sensor no longer restarts the phone.** When the
   fingerprint service kept crashing, Android could crash with it and restart
   every open app. Now only the fingerprint stops working.
   `patches/kompakt/frameworks_base/0173`.
+- **A broken fingerprint sensor no longer keeps the phone busy.** Once the
+  fingerprint service had stopped for good, Android kept asking for it about
+  185 times a second, using over half of the processor until the next restart.
+  It now gives up on the request and tries again only when something asks for
+  the fingerprint. `patches/kompakt/frameworks_base/0177`.
 
 ### E-ink
 

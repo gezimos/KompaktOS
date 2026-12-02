@@ -16,11 +16,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
-import java.io.DataInputStream
-import java.io.File
-import java.io.FileInputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -29,15 +24,8 @@ import kotlin.concurrent.thread
 class OfflineWatcherService : Service() {
 
     private companion object {
-        const val DEV = "/dev/input/event0"
         const val NOTIF_ID = 4711
 
-        // struct input_event on a 64-bit kernel: struct timeval (2 x 8 bytes), then __u16 type, __u16 code, __s32 value.
-        const val EVENT_SIZE = 24
-        const val OFF_TYPE = 16
-        const val EV_KEY = 1
-        const val KEY_F6 = 64      // to online
-        const val KEY_F7 = 65      // to offline
         /** MuditaOS 1.6.1 gives the SIM power-down the same 3 s at shutdown. */
         const val SHUTDOWN_SIM_TIMEOUT_S = 3L
     }
@@ -236,77 +224,19 @@ class OfflineWatcherService : Service() {
         running = false
     }
 
-    private fun startReader() = thread(name = "offline-switch", isDaemon = true) {
-        val f = File(DEV)
-        if (!f.canRead()) {
-            // Almost certainly the missing sepolicy rule rather than the node being absent, so say which it is.
-            Log.e(Sysfs.TAG, "cannot read $DEV (exists=${f.exists()}); check sepolicy")
-            return@thread
-        }
-        try {
-            DataInputStream(FileInputStream(f)).use { input ->
-                val buf = ByteArray(EVENT_SIZE)
-                while (running) {
-                    input.readFully(buf)
-                    val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
-                    val type = bb.getShort(OFF_TYPE).toInt() and 0xFFFF
-                    val code = bb.getShort(OFF_TYPE + 2).toInt() and 0xFFFF
-                    val value = bb.getInt(OFF_TYPE + 4)
-                    // Act on the press only.
-                    if (type == EV_KEY && value == 1 && (code == KEY_F6 || code == KEY_F7)) {
-                        onFlipped(OfflineSwitch.engaged())
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Log.e(Sysfs.TAG, "input reader stopped", t)
-        }
-    }
+    private fun startReader() =
+        OfflineSwitch.watch("offline-switch", { running }) { onFlipped(OfflineSwitch.engaged()) }
 
     @Volatile private var last: Boolean? = null
 
     private fun onFlipped(offline: Boolean) {
         val changed = last != offline
         last = offline
-        // Kompakt: init starts the modem on 1; booted with the switch on, it waits here (vendor kompakt-modem.rc).
-        try {
-            android.os.SystemProperties.set("vendor.kompakt.modem", if (offline) "0" else "1")
-        } catch (t: Throwable) {
-            Log.e(Sysfs.TAG, "offline: vendor.kompakt.modem write failed", t)
-        }
-        setRadioPower(!offline)
-        // Only buzz on a real change.
-        if (changed) {
-            try {
-                Settings.Global.putInt(contentResolver, "HWSwitch_lock", if (offline) 1 else 0)
-            } catch (t: Throwable) {
-                Log.e(Sysfs.TAG, "offline: HWSwitch_lock write failed", t)
-            }
-        }
+        OfflineSwitch.applyRadio(this, offline, writeLock = changed)
         // Wi-Fi, Bluetooth, camera and mic, as chosen in the Offline tab.
         OfflineExtras.apply(this, offline)
         // An install that predates this may still hold our old ongoing notification.
         getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
-    }
-
-    /** Power the modem down, without engaging airplane mode. */
-    private fun setRadioPower(on: Boolean) {
-        // Airplane mode turns the radio off with the same reason, so powering on here would undo it.
-        if (on && Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0) {
-            Log.i(Sysfs.TAG, "offline: airplane mode is on, radio stays off")
-            return
-        }
-        try {
-            val tm = getSystemService(TelephonyManager::class.java)
-            if (tm == null) {
-                Log.w(Sysfs.TAG, "offline: no TelephonyManager")
-                return
-            }
-            tm.setRadioPower(on)
-            Log.i(Sysfs.TAG, "offline: radio power -> $on")
-        } catch (t: Throwable) {
-            Log.e(Sysfs.TAG, "offline: radio power failed", t)
-        }
     }
 
     /** Distinguishable without looking: one pulse for offline, two for online. */
@@ -334,12 +264,15 @@ class BootReceiver : BroadcastReceiver() {
         }
         // Kompakt: before the first unlock only the sleep screen, from device storage; the rest waits for BOOT_COMPLETED.
         if (intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+            // Kompakt: the modem follows the switch from the lock screen, not from the first unlock.
+            context.startService(Intent(context, ModemGateService::class.java))
             val done = goAsync()
             Sysfs.onIo { try { SleepImage.restore(context) } finally { done.finish() } }
             return
         }
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         context.startService(Intent(context, OfflineWatcherService::class.java))
+        context.stopService(Intent(context, ModemGateService::class.java))
         dropOldWatcher(context)
         ensureUncertifiedNoticeEnabled(context)
         grantLauncherDefaultsOnce(context)

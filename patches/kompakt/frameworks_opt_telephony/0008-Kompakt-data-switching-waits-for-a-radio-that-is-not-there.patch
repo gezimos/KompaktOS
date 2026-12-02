@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Kompakt: data switching waits for a radio that is not there
+
+When the modem is not up yet (early boot, or Offline+ engaged), the data
+SIM command fails with RADIO_NOT_AVAILABLE. PhoneSwitcher then fell back to
+ALLOW_DATA and sent it again at once; ALLOW_DATA fails the same way without
+reaching the modem, so the two SIMs went round about 95 times a second, each
+time with a radio HAL lookup and a kernel log line. Once ALLOW_DATA itself
+finds no radio, the retry waits the usual 5 s. EVENT_RADIO_ON still sends the
+command again as soon as the radio comes up.
+---
+diff --git a/src/java/com/android/internal/telephony/data/PhoneSwitcher.java b/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
+--- a/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
++++ b/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
+@@ -1836,6 +1836,16 @@
+                     logl("onDdsSwitchResponse: Wait for SIM to get READY");
+                     return;
+                 } else if (error == CommandException.Error.RADIO_NOT_AVAILABLE) {
++                    if (mHalCommandToUse == HAL_COMMAND_ALLOW_DATA) {
++                        // Kompakt: no radio for ALLOW_DATA either; it fails at once, so wait
++                        // for EVENT_RADIO_ON or the delayed retry instead of resending.
++                        if (!hasMessages(EVENT_MODEM_COMMAND_RETRY, phoneId)) {
++                            logl("onDdsSwitchResponse: no radio, data switch retried in 5 s");
++                            sendMessageDelayed(Message.obtain(this, EVENT_MODEM_COMMAND_RETRY,
++                                    phoneId), MODEM_COMMAND_RETRY_PERIOD_MS);
++                        }
++                        return;
++                    }
+                     logl("onDdsSwitchResponse: Falling back to HAL_COMMAND_ALLOW_DATA");
+                     mHalCommandToUse = HAL_COMMAND_ALLOW_DATA;
+                     sendRilCommands(phoneId);
+-- 
+2.43.0

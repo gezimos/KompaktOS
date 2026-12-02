@@ -2,7 +2,7 @@
 <!-- versionCode rises with every change, so an update installed outside the ROM wins. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.sleep"
-    android:versionCode="44"
+    android:versionCode="46"
     android:versionName="1.0">
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />

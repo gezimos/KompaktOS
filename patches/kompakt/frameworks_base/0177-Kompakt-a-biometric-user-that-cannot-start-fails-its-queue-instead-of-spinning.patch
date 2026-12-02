@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 21:30:00 +0200
+Subject: [PATCH] Kompakt: a biometric user that cannot start fails its queue instead of spinning
+
+When the HAL is gone (a fingerprint HAL that init stopped after it kept
+crashing on a dead sensor), the start-user client fails at once and the
+scheduler starts it again for the first pending operation, with no pause:
+~185 tries a second, about 2.5 cores of system_server, hwservicemanager and
+init, and a log flood.
+
+A failed user start now aborts the operations waiting behind it, the same
+as [Unable To Start] does. Each later request gets one try and its client
+reports the hardware as unavailable; a HAL that comes back is used again.
+---
+diff --git a/services/core/java/com/android/server/biometrics/sensors/BiometricScheduler.java b/services/core/java/com/android/server/biometrics/sensors/BiometricScheduler.java
+index 1d4e8b8..da3759d 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/BiometricScheduler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/BiometricScheduler.java
+@@ -174,6 +174,11 @@ public class BiometricScheduler<T, U> {
+                     Slog.w(TAG, "operation is already null or different (reset?): "
+                             + mCurrentOperation);
+                 }
++                // Kompakt: a user that cannot be started fails what waits for it, as
++                // [Unable To Start] does. Retrying at once spins while the HAL is gone.
++                if (!success && !(clientMonitor instanceof StopUserClient<?>)) {
++                    abortPendingOperations();
++                }
+                 checkCurrentUserAndStartNextOperation();
+             });
+         }
+@@ -350,6 +355,18 @@ public class BiometricScheduler<T, U> {
+         }
+     }
+ 
++    private void abortPendingOperations() {
++        final int pendingOperationsLength = mPendingOperations.size();
++        Slog.e(TAG, "[Start User Failed] aborting " + pendingOperationsLength
++                + " pending operations");
++        for (int i = 0; i < pendingOperationsLength; i++) {
++            final BiometricSchedulerOperation operation = mPendingOperations.pollFirst();
++            if (operation != null) {
++                operation.abort();
++            }
++        }
++    }
++
+     protected void startNextOperationIfIdle() {
+         if (mCurrentOperation != null) {
+             Slog.v(TAG, "Not idle, current operation: " + mCurrentOperation);
+-- 
+2.43.0

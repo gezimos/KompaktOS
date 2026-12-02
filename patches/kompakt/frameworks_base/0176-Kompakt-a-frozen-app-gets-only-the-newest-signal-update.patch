@@ -1,0 +1,217 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:40:00 +0200
+Subject: [PATCH] Kompakt: a frozen app gets only the newest signal update
+
+Telephony sends every signal strength, cell info and data activity
+update to every listener. An app the freezer has stopped cannot take
+them, so the kernel queues them, and on unfreeze the app runs them all
+before it can draw. Settings, frozen for 15 minutes on a charger, had
+175 signal strength updates queued (one every 5.12 s) and took 5.5 s to
+open: each one made it reread the SIM list, 624 times.
+
+Android 16's own answer, a callback list that keeps only the newest
+call for a frozen app, needs the kernel's frozen-binder notifications,
+which 4.19 does not have. ConnectivityService's per-uid frozen callback
+never fires for Settings, which shares the system uid with
+system_server.
+
+TelephonyRegistry now asks ActivityManager to report each listening
+process frozen and unfrozen. While a process is frozen it keeps, per
+listener, only the newest update of these four kinds, and sends them
+when the process is unfrozen. Other updates are sent as before.
+---
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index 3d6cbe5..db79e3d 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -27,6 +27,7 @@ import android.Manifest;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.app.ActivityManager;
++import android.app.ActivityManagerInternal;
+ import android.app.AppOpsManager;
+ import android.app.BroadcastOptions;
+ import android.app.compat.CompatChanges;
+@@ -101,6 +102,7 @@ import android.util.SparseArray;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.app.IBatteryStats;
++import com.android.internal.os.BackgroundThread;
+ import com.android.internal.telephony.ICarrierConfigChangeListener;
+ import com.android.internal.telephony.ICarrierPrivilegesCallback;
+ import com.android.internal.telephony.IOnSubscriptionsChangedListener;
+@@ -182,6 +184,9 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+ 
+         int phoneId = SubscriptionManager.INVALID_SIM_SLOT_INDEX;
+ 
++        /** Kompakt: the newest update of each kind held while the app is frozen, by event. */
++        final ArrayMap<Integer, HeldCall> held = new ArrayMap<>();
++
+         boolean matchTelephonyCallbackEvent(int event) {
+             return (callback != null) && (this.eventList.contains(event));
+         }
+@@ -230,6 +235,86 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         }
+     }
+ 
++    // Kompakt: an app the freezer has stopped gets only the newest of the updates that repeat
++    // (signal strength, cell info, data activity). Each one sent to a frozen app waits in the
++    // kernel, and on unfreeze the app runs them all before it can draw: Settings, frozen for
++    // 15 minutes, took 5 s to open after 175 signal strength updates. ActivityManager reports
++    // each process, since an app sharing the system uid is never frozen as a whole uid.
++    private interface HeldCall {
++        void send(IPhoneStateListener callback) throws RemoteException;
++    }
++
++    /** Pids the freezer has stopped. Guarded by mRecords. */
++    private final ArraySet<Integer> mFrozenPids = new ArraySet<>();
++    /** Pids with a listener on ActivityManager's freezer. Guarded by mRecords. */
++    private final ArraySet<Integer> mWatchedPids = new ArraySet<>();
++
++    private final ActivityManagerInternal.FrozenProcessListener mFrozenListener =
++            new ActivityManagerInternal.FrozenProcessListener() {
++                @Override
++                public void onProcessFrozen(int pid) {
++                    synchronized (mRecords) {
++                        if (mWatchedPids.contains(pid)) mFrozenPids.add(pid);
++                    }
++                }
++
++                @Override
++                public void onProcessUnfrozen(int pid) {
++                    sendHeld(pid);
++                }
++            };
++
++    /** Called with mRecords held. Registering waits for the background thread, off this lock. */
++    private void watchFreezer(int pid) {
++        if (pid == Process.myPid() || !mWatchedPids.add(pid)) return;
++        BackgroundThread.getExecutor().execute(() -> {
++            final ActivityManagerInternal am =
++                    LocalServices.getService(ActivityManagerInternal.class);
++            if (am != null) {
++                am.addFrozenProcessListener(pid, BackgroundThread.getExecutor(), mFrozenListener);
++            }
++        });
++    }
++
++    /** Called with mRecords held, after a record is removed. */
++    private void forgetPidIfLast(int pid) {
++        for (Record other : mRecords) {
++            if (other.callerPid == pid) return;
++        }
++        mWatchedPids.remove(pid);
++        mFrozenPids.remove(pid);
++    }
++
++    /** Called with mRecords held. Sends now, or replaces the held update of this kind. */
++    private void sendOrHold(Record r, int event, HeldCall call) throws RemoteException {
++        if (mFrozenPids.contains(r.callerPid)) {
++            r.held.put(event, call);
++            return;
++        }
++        call.send(r.callback);
++    }
++
++    private void sendHeld(int pid) {
++        synchronized (mRecords) {
++            if (!mFrozenPids.remove(pid)) return;
++            int sent = 0;
++            for (Record r : mRecords) {
++                if (r.callerPid != pid || r.held.isEmpty()) continue;
++                try {
++                    for (int i = 0; i < r.held.size(); i++) {
++                        r.held.valueAt(i).send(r.callback);
++                        sent++;
++                    }
++                } catch (RemoteException ex) {
++                    mRemoveList.add(r.binder);
++                }
++                r.held.clear();
++            }
++            if (sent > 0) log("pid " + pid + " unfrozen: sent " + sent + " held updates");
++            handleRemoveListLocked();
++        }
++    }
++
+     /**
+      * Wrapper class to facilitate testing -- encapsulates bits of configuration that are
+      * normally fetched from static methods with many dependencies.
+@@ -1212,6 +1297,7 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+             r.subId = subscriptionId;
+             r.phoneId = phoneId;
+             r.eventList = events;
++            watchFreezer(r.callerPid);
+ 
+             if (DBG) {
+                 log("listen:  Register r=" + r + " r.subId=" + r.subId + " r.phoneId=" + r.phoneId);
+@@ -1689,6 +1775,7 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                     }
+ 
+                     mRecords.remove(i);
++                    forgetPidIfLast(r.callerPid);
+                     return;
+                 }
+             }
+@@ -1940,7 +2027,9 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                                         + " subId=" + subId + " phoneId=" + phoneId
+                                         + " ss=" + signalStrength);
+                             }
+-                            r.callback.onSignalStrengthsChanged(new SignalStrength(signalStrength));
++                            final SignalStrength copy = new SignalStrength(signalStrength);
++                            sendOrHold(r, TelephonyCallback.EVENT_SIGNAL_STRENGTHS_CHANGED,
++                                    cb -> cb.onSignalStrengthsChanged(copy));
+                         } catch (RemoteException ex) {
+                             mRemoveList.add(r.binder);
+                         }
+@@ -1956,7 +2045,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                                         + " subId=" + subId + " phoneId=" + phoneId
+                                         + " gsmSS=" + gsmSignalStrength + " ss=" + ss);
+                             }
+-                            r.callback.onSignalStrengthChanged(ss);
++                            sendOrHold(r, TelephonyCallback.EVENT_SIGNAL_STRENGTH_CHANGED,
++                                    cb -> cb.onSignalStrengthChanged(ss));
+                         } catch (RemoteException ex) {
+                             mRemoveList.add(r.binder);
+                         }
+@@ -2043,6 +2133,7 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         }
+ 
+         int phoneId = getPhoneIdFromSubId(subId);
++        final List<CellInfo> info = cellInfo;
+         synchronized (mRecords) {
+             if (validatePhoneId(phoneId)) {
+                 mCellInfo.set(phoneId, cellInfo);
+@@ -2057,7 +2148,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                                 log("notifyCellInfoForSubscriber: mCellInfo=" + cellInfo
+                                     + " r=" + r);
+                             }
+-                            r.callback.onCellInfoChanged(cellInfo);
++                            sendOrHold(r, TelephonyCallback.EVENT_CELL_INFO_CHANGED,
++                                    cb -> cb.onCellInfoChanged(info));
+                         } catch (RemoteException ex) {
+                             mRemoveList.add(r.binder);
+                         }
+@@ -2242,7 +2334,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                             TelephonyCallback.EVENT_DATA_ACTIVITY_CHANGED)
+                             && idMatch(r, subId, phoneId)) {
+                         try {
+-                            r.callback.onDataActivity(state);
++                            sendOrHold(r, TelephonyCallback.EVENT_DATA_ACTIVITY_CHANGED,
++                                    cb -> cb.onDataActivity(state));
+                         } catch (RemoteException ex) {
+                             mRemoveList.add(r.binder);
+                         }
+@@ -2275,7 +2368,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                             TelephonyCallback.EVENT_DATA_ACTIVITY_CHANGED)
+                             && idMatch(r, subId, phoneId)) {
+                         try {
+-                            r.callback.onDataActivity(state);
++                            sendOrHold(r, TelephonyCallback.EVENT_DATA_ACTIVITY_CHANGED,
++                                    cb -> cb.onDataActivity(state));
+                         } catch (RemoteException ex) {
+                             mRemoveList.add(r.binder);
+                         }
+-- 
+2.43.0

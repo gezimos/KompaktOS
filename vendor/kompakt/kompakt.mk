@@ -193,7 +193,7 @@ PRODUCT_PACKAGES += OpenEUICC
 
 # Release version: About phone shows BP4A.251205.006.<version>. The build
 # number stays in ro.build.version.incremental, which Diagnostics reads.
-KOMPAKT_VERSION := 1.3
+KOMPAKT_VERSION := 1.4
 # The product build.prop repeats the build info and is read last, so it needs
 # the version too.
 PRODUCT_SYSTEM_PROPERTIES += ro.build.display.id=$(BUILD_ID).$(KOMPAKT_VERSION)

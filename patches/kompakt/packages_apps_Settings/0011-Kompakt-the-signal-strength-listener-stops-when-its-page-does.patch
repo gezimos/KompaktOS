@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:40:00 +0200
+Subject: [PATCH] Kompakt: the signal strength listener stops when its page does
+
+Every registerTelephonyCallback makes a new binder for the callback,
+and unregisterTelephonyCallback removes only the last one. The
+Internet page's SubscriptionsPreferenceController registered when the
+page was built (displayPreference, then update) and again on resume,
+so pause removed only the second and one listener stayed on every
+visit, for as long as Settings lived.
+
+Settings then ran an update in the background every 5 s, rereading the
+SIM list each time, and the freezer queued them: after 15 minutes
+frozen it ran 175 at once and took 5.5 s to open.
+
+SignalStrengthListener now listens only between resume() and pause()
+and registers each subscription once.
+---
+diff --git a/src/com/android/settings/network/telephony/SignalStrengthListener.java b/src/com/android/settings/network/telephony/SignalStrengthListener.java
+index 8d7304d..7b53027 100644
+--- a/src/com/android/settings/network/telephony/SignalStrengthListener.java
++++ b/src/com/android/settings/network/telephony/SignalStrengthListener.java
+@@ -41,6 +41,14 @@ public class SignalStrengthListener {
+     @VisibleForTesting
+     Map<Integer, SignalStrengthTelephonyCallback> mTelephonyCallbacks;
+ 
++    // Kompakt: listen only between resume() and pause(), and register each callback once.
++    // Every registerTelephonyCallback makes a new binder and unregister removes only the last,
++    // so the Internet page, which registered when it was built and again on resume, left one
++    // listener behind on every visit. Settings then ran an update every 5 s in the background,
++    // and after a long freeze ran them all at once before it could open.
++    private boolean mResumed;
++    private final Set<Integer> mListening = new ArraySet<>();
++
+     public interface Callback {
+         void onSignalStrengthChanged();
+     }
+@@ -55,6 +63,7 @@ public class SignalStrengthListener {
+     /** Resumes listening for signal strength changes for the set of ids from the last call to
+      * {@link #updateSubscriptionIds(Set)}  */
+     public void resume() {
++        mResumed = true;
+         for (int subId : mTelephonyCallbacks.keySet()) {
+             startListening(subId);
+         }
+@@ -62,6 +71,7 @@ public class SignalStrengthListener {
+ 
+     /** Pauses listening for signal strength changes */
+     public void pause() {
++        mResumed = false;
+         for (int subId : mTelephonyCallbacks.keySet()) {
+             stopListening(subId);
+         }
+@@ -93,12 +103,18 @@ public class SignalStrengthListener {
+     }
+ 
+     private void startListening(int subId) {
++        if (!mResumed || !mListening.add(subId)) {
++            return;
++        }
+         TelephonyManager mgr = mBaseTelephonyManager.createForSubscriptionId(subId);
+         mgr.registerTelephonyCallback(
+                 mContext.getMainExecutor(), mTelephonyCallbacks.get(subId));
+     }
+ 
+     private void stopListening(int subId) {
++        if (!mListening.remove(subId)) {
++            return;
++        }
+         TelephonyManager mgr = mBaseTelephonyManager.createForSubscriptionId(subId);
+         mgr.unregisterTelephonyCallback(mTelephonyCallbacks.get(subId));
+     }
+-- 
+2.43.0

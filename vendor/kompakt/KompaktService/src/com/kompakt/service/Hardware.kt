@@ -360,6 +360,80 @@ object OfflineSwitch {
     fun engaged(): Boolean = Sysfs.read(STATE) == "1"
 
     fun readable(): Boolean = File(STATE).canRead()
+
+    /** The radio half of a flip: modem gate, radio power, the system's lock flag. Safe before the first unlock. */
+    fun applyRadio(c: Context, offline: Boolean, writeLock: Boolean) {
+        // Kompakt: init starts the modem on 1; booted with the switch on, it waits here (vendor kompakt-modem.rc).
+        try {
+            android.os.SystemProperties.set("vendor.kompakt.modem", if (offline) "0" else "1")
+        } catch (t: Throwable) {
+            Log.e(Sysfs.TAG, "offline: vendor.kompakt.modem write failed", t)
+        }
+        setRadioPower(c, !offline)
+        if (writeLock) {
+            try {
+                Settings.Global.putInt(c.contentResolver, "HWSwitch_lock", if (offline) 1 else 0)
+            } catch (t: Throwable) {
+                Log.e(Sysfs.TAG, "offline: HWSwitch_lock write failed", t)
+            }
+        }
+    }
+
+    /** Power the modem down, without engaging airplane mode. */
+    private fun setRadioPower(c: Context, on: Boolean) {
+        // Airplane mode turns the radio off with the same reason, so powering on here would undo it.
+        if (on && Settings.Global.getInt(c.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0) {
+            Log.i(Sysfs.TAG, "offline: airplane mode is on, radio stays off")
+            return
+        }
+        try {
+            val tm = c.getSystemService(android.telephony.TelephonyManager::class.java)
+            if (tm == null) {
+                Log.w(Sysfs.TAG, "offline: no TelephonyManager")
+                return
+            }
+            tm.setRadioPower(on)
+            Log.i(Sysfs.TAG, "offline: radio power -> $on")
+        } catch (t: Throwable) {
+            Log.e(Sysfs.TAG, "offline: radio power failed", t)
+        }
+    }
+
+    // struct input_event on a 64-bit kernel: struct timeval (2 x 8 bytes), then __u16 type, __u16 code, __s32 value.
+    private const val DEV = "/dev/input/event0"
+    private const val EVENT_SIZE = 24
+    private const val OFF_TYPE = 16
+    private const val EV_KEY = 1
+    private const val KEY_F6 = 64      // to online
+    private const val KEY_F7 = 65      // to offline
+
+    /** Calls onFlip on every switch press until running() is false. */
+    fun watch(name: String, running: () -> Boolean, onFlip: () -> Unit) =
+        kotlin.concurrent.thread(name = name, isDaemon = true) {
+            val f = File(DEV)
+            if (!f.canRead()) {
+                // Almost certainly the missing sepolicy rule rather than the node being absent, so say which it is.
+                Log.e(Sysfs.TAG, "cannot read $DEV (exists=${f.exists()}); check sepolicy")
+                return@thread
+            }
+            try {
+                java.io.DataInputStream(java.io.FileInputStream(f)).use { input ->
+                    val buf = ByteArray(EVENT_SIZE)
+                    while (running()) {
+                        input.readFully(buf)
+                        if (!running()) break
+                        val bb = java.nio.ByteBuffer.wrap(buf).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        val type = bb.getShort(OFF_TYPE).toInt() and 0xFFFF
+                        val code = bb.getShort(OFF_TYPE + 2).toInt() and 0xFFFF
+                        val value = bb.getInt(OFF_TYPE + 4)
+                        // Act on the press only.
+                        if (type == EV_KEY && value == 1 && (code == KEY_F6 || code == KEY_F7)) onFlip()
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.e(Sysfs.TAG, "$name: input reader stopped", t)
+            }
+        }
 }
 
 /** Kompakt: The eSIM slot switch. */

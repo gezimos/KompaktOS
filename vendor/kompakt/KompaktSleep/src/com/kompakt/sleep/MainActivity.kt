@@ -72,6 +72,7 @@ class MainActivity : Activity(), SettingsHost {
     /** The Dynamic preview, built off the main thread, and the choice it is for. */
     private var previewBmp: android.graphics.Bitmap? = null
     private var previewFor: String? = null
+    private var previewAt = 0L
     /** The Static picture, small, for the Choose picture row; null until loaded or after Static changes. */
     private var staticThumb: android.graphics.Bitmap? = null
     private var staticThumbLoading = false
@@ -340,7 +341,10 @@ class MainActivity : Activity(), SettingsHost {
     /** Preview tab: the chosen dynamic screen, built off the main thread and kept until the choice changes. */
     private fun dynamicPreview(page: LinearLayout) {
         val choice = Screens.dynamicChoice(this)
-        if (previewFor == choice) {
+        // Another app sends its picture when it is picked, a moment after this asks: fetched each
+        // time the tab opens, and kept only for the page that shows it.
+        val fresh = android.os.SystemClock.uptimeMillis() - previewAt < 2_000
+        if (previewFor == choice && (fresh || !choice.startsWith(Screens.APP))) {
             page.addView(kit.previewView(previewBmp, previewEmpty(choice), previewHeight(page)))
             return
         }
@@ -352,6 +356,7 @@ class MainActivity : Activity(), SettingsHost {
                 if (previewBmp !== bmp) previewBmp?.recycle()
                 previewBmp = bmp
                 previewFor = choice
+                previewAt = android.os.SystemClock.uptimeMillis()
                 if (tab == TAB_DYNAMIC && dynamicSub == 2) select(tab)
             }
         }
