@@ -68,6 +68,10 @@ the boot and vendor images from
   shutdown on its screen thread until Android reported it as not responding.
   The restart now runs in the background. `vendor/kompakt/KompaktService`
   (`KompaktActivity.kt`).
+- **The frame rate cap no longer wakes apps 60 times a second.** Below 60 fps,
+  an app still woke on every display tick to read touch and skip the frame.
+  Touch is now read as it arrives, and an app wakes only for the frames it
+  draws. `patches/kompakt/frameworks_base/0130`.
 
 ## 1.3 (2026-11-21)
 
