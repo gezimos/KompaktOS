@@ -58,10 +58,16 @@ the boot and vendor images from
   second for two minutes. That cost processor time just when the phone was
   busiest. A helper an app is connected to now stays as long as that app
   does. `patches/kompakt/frameworks_base/0175`.
-- **The app lists in the Kompakt app open faster.** Never close and the per-app
-  e-ink modes asked Android about each of the 300 or so installed packages one
-  at a time to find the hundred with an icon. They now ask once.
-  `vendor/kompakt/KompaktService` (`BackgroundGuard.kt`, `KompaktActivity.kt`).
+- **The app lists in the Kompakt app open faster.** Never close, the per-app
+  e-ink modes and the memory count on the Speed page asked Android about each
+  installed package one at a time to find the hundred or so with an icon. They
+  now ask once. `vendor/kompakt/KompaktService` (`BackgroundGuard.kt`,
+  `KompaktActivity.kt`).
+- **The Kompakt app no longer freezes when it restarts the phone.** Changing
+  the frame rate, font or emoji restarts the phone, and the app waited for the
+  shutdown on its screen thread until Android reported it as not responding.
+  The restart now runs in the background. `vendor/kompakt/KompaktService`
+  (`KompaktActivity.kt`).
 
 ## 1.3 (2026-11-21)
 

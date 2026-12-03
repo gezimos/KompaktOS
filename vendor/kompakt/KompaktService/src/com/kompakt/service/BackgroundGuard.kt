@@ -324,10 +324,11 @@ object BackgroundGuard {
      * An app the sleep clean may close: one with an icon, system or not (FM Radio and Settings run
      * as uid system), that is not core Android (persistent apps, [CORE]) and not ours. The kill
      * reaches only that package's background processes. Keep closed is only for [thirdParty] apps.
+     * [icon] true skips the launcher lookup for apps known to have one.
      */
-    fun closable(c: Context, info: ApplicationInfo): Boolean =
+    fun closable(c: Context, info: ApplicationInfo, icon: Boolean = false): Boolean =
         info.flags and ApplicationInfo.FLAG_PERSISTENT == 0 &&
-            info.packageName !in CORE && info.packageName !in OWN && hasIcon(c, info.packageName)
+            info.packageName !in CORE && info.packageName !in OWN && (icon || hasIcon(c, info.packageName))
 
     /** An icon in the launcher. getLaunchIntentForPackage also takes an INFO-only entry (Google Restore). */
     fun hasIcon(c: Context, pkg: String): Boolean = launcherApps(c, pkg).isNotEmpty()
@@ -410,7 +411,10 @@ object BackgroundGuard {
         return null
     }
 
-    /** For the Never close page: the apps that are kept anyway, and why. Core Android is [Why.SYSTEM]. */
+    /**
+     * For the Never close page: the apps that are kept anyway, and why. Core Android is [Why.SYSTEM].
+     * [apps] come from [launcherApps], so each has an icon.
+     */
     fun alwaysKept(c: Context, apps: List<ApplicationInfo>): Map<String, Why> {
         val out = HashMap<String, Why>()
         guarded("always kept") {
@@ -420,7 +424,7 @@ object BackgroundGuard {
                 try {
                     val why = when {
                         pkg in OWN -> Why.KOMPAKT
-                        !closable(c, info) -> Why.SYSTEM
+                        !closable(c, info, icon = true) -> Why.SYSTEM
                         else -> always(pkg, shield)
                     }
                     why?.let { out[pkg] = it }
