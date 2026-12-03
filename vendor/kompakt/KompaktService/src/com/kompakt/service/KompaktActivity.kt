@@ -1467,7 +1467,7 @@ class KompaktActivity : Activity() {
         })
         val pm = packageManager
         val never = BackgroundGuard.neverClose(this)
-        val infos = pm.getInstalledApplications(0).filter { BackgroundGuard.hasIcon(this, it.packageName) }
+        val infos = BackgroundGuard.launcherApps(this)
         val always = BackgroundGuard.alwaysKept(this, infos)
         val apps = infos.map { it to it.loadLabel(pm).toString() }
             .sortedWith(compareBy({ it.first.packageName !in always }, { it.first.packageName !in never },
@@ -1563,12 +1563,11 @@ class KompaktActivity : Activity() {
         onPick: (String, String, () -> Unit) -> Unit,
     ): List<View> {
         val pm = packageManager
-        return pm.getInstalledApplications(0)
-            .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-            .sortedBy { it.loadLabel(pm).toString().lowercase() }
-            .map { app ->
+        return BackgroundGuard.launcherApps(this)
+            .map { it to it.loadLabel(pm).toString() }
+            .sortedBy { it.second.lowercase() }
+            .map { (app, name) ->
                 val pkg = app.packageName
-                val name = app.loadLabel(pm).toString()
                 // The row updates itself: rebuilding the page would throw the list back to the top.
                 val mode = noteView(valueOf(pkg))
                 row(name, null, null, { onPick(pkg, name) { mode.text = valueOf(pkg) } },
