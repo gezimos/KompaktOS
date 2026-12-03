@@ -486,7 +486,8 @@ object BackgroundGuard {
         am?.runningAppProcesses?.forEach { p ->
             if (UserHandle.getUserId(p.uid) == 0) p.pkgList?.let { running.addAll(it) }
         }
-        val apps = running.count { hasIcon(c, it) }
+        val icons = launcherApps(c).mapTo(HashSet()) { it.packageName }
+        val apps = running.count { it in icons }
         val mb = 1024 * 1024
         return Memory((info.totalMem / mb).toInt(), (info.availMem / mb).toInt(),
             (swapTotal / 1024).toInt(), ((swapTotal - swapFree) / 1024).toInt(), apps)

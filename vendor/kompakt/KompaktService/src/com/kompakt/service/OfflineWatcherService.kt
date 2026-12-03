@@ -132,7 +132,7 @@ class OfflineWatcherService : Service() {
         if (unlockTold) return
         unlockTold = true
         SleepImage.app(context)?.let {
-            context.sendBroadcast(Intent(SleepImage.ACTION_UNLOCKED).setPackage(it))
+            context.sendBroadcastAsUser(Intent(SleepImage.ACTION_UNLOCKED).setPackage(it), android.os.UserHandle.CURRENT)
         }
     }
 
