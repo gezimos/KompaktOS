@@ -44,6 +44,12 @@ the boot and vendor images from
   black (white in a dark theme). Photos are left as they are. Turn on Force
   black & white per app in the Kompakt app, next to Invert colours.
   `patches/kompakt/frameworks_base/0174`.
+- **The per-app e-ink list puts the apps you changed first.** An app with a
+  mode, dither pattern, invert or Force black & white of its own comes before
+  the ones still on the defaults, so a long list opens on what was set; each
+  group stays alphabetical. An app moves when its sheet closes.
+  `vendor/kompakt/KompaktService`
+  (`KompaktActivity.kt`, `Tiles.kt`).
 
 ### Speed
 

@@ -1566,6 +1566,8 @@ class KompaktActivity : Activity() {
         return BackgroundGuard.launcherApps(this)
             .map { it to it.loadLabel(pm).toString() }
             .sortedBy { it.second.lowercase() }
+            // The apps changed from the defaults come first.
+            .partition { Prefs.appIsOwn(this, it.first.packageName) }.let { (own, rest) -> own + rest }
             .map { (app, name) ->
                 val pkg = app.packageName
                 // The row updates itself: rebuilding the page would throw the list back to the top.
@@ -1593,6 +1595,7 @@ class KompaktActivity : Activity() {
         val heading = sheetLabel(
             getString(R.string.app_mode_title, name, Eink.label(Prefs.appMode(this, pkg))))
         val column = sheetColumnOf(heading, onInfo = { einkInfo(Eink.APP_ORDER) })
+        val wasOwn = Prefs.appIsOwn(this, pkg)
         lateinit var dialog: android.app.Dialog
         // Follow master mode first, with the modes: it is the choice of no mode of its own.
         val follow = FrameLayout(this)
@@ -1650,6 +1653,10 @@ class KompaktActivity : Activity() {
                 refresh()
             }))
         dialog = showSheet(column)
+        // Rebuilt only when the app changes group, since a rebuild opens the list at the top.
+        dialog.setOnDismissListener {
+            if (current == PAGE_APP_MODES && Prefs.appIsOwn(this, pkg) != wasOwn) select(PAGE_APP_MODES)
+        }
     }
 
     /** One app's dither pattern: its own, or the master one's. */

@@ -127,6 +127,11 @@ object Prefs {
         return if (explicit == null) pkg in READERS else Eink.MODES.containsKey(explicit)
     }
 
+    /** Whether the package has a stored mode, pattern, invert or ink; a reader's default Text is not stored. */
+    fun appIsOwn(c: Context, pkg: String): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(appKey(pkg)) ||
+            appPatternOwn(c, pkg) != null || AppInvert.wanted(c, pkg) || AppInk.wanted(c, pkg)
+
     fun setAppMode(c: Context, pkg: String, v: String?) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             when {
