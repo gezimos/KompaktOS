@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the photo disc is ink; in video it shrinks to a paper dot on the ink record disc. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <objectAnimator
+        android:duration="300"
+        android:propertyName="fillColor"
+        android:valueFrom="@color/gray_60"
+        android:valueTo="@color/gray_10" />
+</set>

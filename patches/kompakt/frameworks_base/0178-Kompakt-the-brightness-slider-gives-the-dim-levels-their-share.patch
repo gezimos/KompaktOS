@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:10:00 +0200
+Subject: [PATCH] Kompakt: the brightness slider gives the dim levels their
+ share
+
+The front light is a straight line over levels 1 (off) to 255, eight PWM
+units a level (KompaktDevice kernel patch 0060); finer steps do not change
+the light on this LED driver. The slider used HLG, made for a backlight in
+nits, which put levels 2 to 10, the light used indoors, in a fifth of the
+slider: a small drag skipped several levels.
+
+The slider now gives each level travel by how much it changes the light:
+past an off zone of 5 % at the left end, the level is 1 + 254^q, so 2 to 3
+(double the light) gets as much travel as 128 to 255. Levels 2 to 10 take
+5 to 43 % of the slider (HLG: 11 to 33 %). Every level round-trips through
+the slider's 0 to 65535 positions.
+
+Quick Settings, the brightness dialog and Settings all convert through
+these functions.
+---
+diff --git a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
+--- a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
++++ b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
+@@ -39,6 +39,31 @@
+     private static final float B = 0.28466892f;
+     private static final float C = 0.55991073f;
+ 
++    /*
++     * Kompakt: the slider follows the front light, not HLG. The light is a straight line over
++     * levels 1 (off) to 255 (kernel patch 0060), each level eight PWM units, the finest step the
++     * LED driver shows. The slider gives every level travel by how much it changes the light:
++     * past an off zone at the left end, the level is 1 + 254^q, so 2 to 3 (double the light) gets
++     * as much of the slider as 128 to 255. HLG gave levels 2 to 10, the light used indoors, a fifth
++     * of the slider; here they get two fifths.
++     */
++    private static final float KOMPAKT_OFF_ZONE = 0.05f;
++    private static final float KOMPAKT_STEPS = 254f;
++
++    /** Slider position (0 to 1) to the setting's normalized value (0 to 1). */
++    private static float kompaktSliderToLinear(float p) {
++        if (p < KOMPAKT_OFF_ZONE) return 0f;
++        final float q = Math.min(1f, (p - KOMPAKT_OFF_ZONE) / (1f - KOMPAKT_OFF_ZONE));
++        return (float) Math.pow(KOMPAKT_STEPS, q - 1f);
++    }
++
++    /** The setting's normalized value (0 to 1) to a slider position (0 to 1). */
++    private static float kompaktLinearToSlider(float n) {
++        if (n <= 0f) return 0f;
++        final float q = MathUtils.constrain(1f + (float) (Math.log(n) / Math.log(KOMPAKT_STEPS)), 0f, 1f);
++        return KOMPAKT_OFF_ZONE + q * (1f - KOMPAKT_OFF_ZONE);
++    }
++
+     /**
+      * A function for converting from the gamma space that the slider works in to the
+      * linear space that the setting works in.
+@@ -68,16 +93,7 @@
+             return Math.round(MathUtils.lerp(min, max, normalizedVal));
+         }
+ 
+-        final float ret;
+-        if (normalizedVal <= R) {
+-            ret = MathUtils.sq(normalizedVal / R);
+-        } else {
+-            ret = MathUtils.exp((normalizedVal - C) / A) + B;
+-        }
+-
+-        // HLG is normalized to the range [0, 12], so we need to re-normalize to the range [0, 1]
+-        // in order to derive the correct setting value.
+-        return Math.round(MathUtils.lerp(min, max, ret / 12));
++        return Math.round(MathUtils.lerp(min, max, kompaktSliderToLinear(normalizedVal)));
+     }
+ 
+     /**
+@@ -96,21 +112,8 @@
+             return MathUtils.lerp(min, max, normalizedVal);
+         }
+ 
+-        final float ret;
+-        if (normalizedVal <= R) {
+-            ret = MathUtils.sq(normalizedVal / R);
+-        } else {
+-            ret = MathUtils.exp((normalizedVal - C) / A) + B;
+-        }
+-
+-        // HLG is normalized to the range [0, 12], ensure that value is within that range,
+-        // it shouldn't be out of bounds.
+-        final float normalizedRet = MathUtils.constrain(ret, 0, 12);
+-
+-        // Re-normalize to the range [0, 1]
+-        // in order to derive the correct setting value.
+         return LowGammaBrightness ? MathUtils.constrain(BrightnessSynchronizer.brightnessIntToFloat(val),
+-                         min, max) : MathUtils.lerp(min, max, normalizedRet / 12);
++                         min, max) : MathUtils.lerp(min, max, kompaktSliderToLinear(normalizedVal));
+     }
+ 
+     /**
+@@ -153,14 +156,7 @@
+             return Math.round(MathUtils.lerp(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, normalizedVal));
+         }
+ 
+-        // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
+-        final float normalizedVal = MathUtils.norm(min, max, val) * 12;
+-        final float ret;
+-        if (normalizedVal <= 1f) {
+-            ret = MathUtils.sqrt(normalizedVal) * R;
+-        } else {
+-            ret = A * MathUtils.log(normalizedVal - B) + C;
+-        }
++        final float ret = kompaktLinearToSlider(MathUtils.norm(min, max, val));
+ 
+         return LowGammaBrightness ? BrightnessSynchronizer.brightnessFloatToInt(
+                        MathUtils.constrain(val, min, max)) : Math.round(MathUtils.lerp(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, ret));
+-- 
+2.56.0
+

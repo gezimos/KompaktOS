@@ -1,0 +1,805 @@
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:50 +0200
+Subject: [PATCH] Kompakt: the viewfinder is a rounded frame on paper
+
+The camera screen follows the Pakt layout. The viewfinder sits in from
+the screen edges in the photo's 3:4 shape; 16:9 video shows inside it
+with black bars. FrameView paints the corners outside the rounded frame
+in paper and draws an ink outline along it; touches pass through to the
+viewfinder.
+
+The options strip is a sheet inside the frame's bottom, four options to
+a row (WrapLayout), instead of a scrolling strip over the shutter row.
+
+The status bar stays, as in every other app on this phone; the frame
+starts under it and the shutter row above any navigation inset. The
+pill in the frame's top shows the Style the next capture gets and steps
+through the styles when tapped, and shows the time while recording; the
+island no longer announces the style. There is no camera switch: the
+phone has one camera, and the front one exists only for apps that ask
+for it. Photo, Video and Scan are one round button beside the shutter
+that steps through the modes, in place of the flip button and the mode
+row. Hints are paper with an ink outline and anchor to the shutter row,
+not the top bar, where they had no room. A picture taken for another app
+shows in the same frame, under the status bar. The sliders lose their shadows and get an ink outline on the track
+and thumb. The focus ring is placed from the viewfinder's corner and kept
+inside the frame: CameraX gives the tap point relative to the viewfinder,
+which upstream used as a screen position.
+
+Taking a photo closes an ink iris over the viewfinder (ApertureView,
+from the OpenCamera e-ink fork) instead of a black fade, which dithered
+away on e-ink; its full black also clears ghosting. The self-timer's
+number stays still instead of growing and fading, and the gallery
+thumbnail appears without a crossfade.
+
+The Front and Back strings of the old camera label go with it.
+
+The layout itself is in vendor/kompakt/overlay-static.
+
+Change-Id: Ie6a61ae9ad046569b45ecd93458730770978da74
+---
+ .../main/java/com/kompakt/camera/ApertureView.java | 103 ++++++++++++
+ .../main/java/com/kompakt/camera/FrameView.java    |  61 ++++++++
+ .../main/java/com/kompakt/camera/WrapLayout.java   |  90 +++++++++++
+ .../java/org/lineageos/aperture/CameraActivity.kt  | 174 ++++++++++++++-------
+ .../lineageos/aperture/ui/views/CountDownView.kt   |   4 +-
+ .../java/org/lineageos/aperture/ui/views/Slider.kt |  17 +-
+ .../aperture/viewmodels/CameraViewModel.kt         |   8 -
+ app/src/main/res/values/kompakt_strings.xml        |   6 -
+ 8 files changed, 387 insertions(+), 76 deletions(-)
+
+diff --git a/app/src/main/java/com/kompakt/camera/ApertureView.java b/app/src/main/java/com/kompakt/camera/ApertureView.java
+new file mode 100644
+index 0000000..75a6a70
+--- /dev/null
++++ b/app/src/main/java/com/kompakt/camera/ApertureView.java
+@@ -0,0 +1,103 @@
++/*
++ * SPDX-FileCopyrightText: KompaktOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.kompakt.camera;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.util.AttributeSet;
++import android.view.View;
++
++import org.lineageos.aperture.R;
++
++/**
++ * Kompakt: the shutter on the viewfinder. An ink iris closes in three steps, holds the frame
++ * black, then opens in three; the full black also clears the panel's ghosting. From the
++ * OpenCamera e-ink fork's EInkApertureView.
++ */
++public class ApertureView extends View {
++    private static final int STEPS = 3;
++    private static final long STEP_MS = 70;
++    private static final long HOLD_MS = 180;
++
++    private final Paint ink = new Paint();
++    private final Path path = new Path();
++
++    private float openness = 1f;
++    private int step;
++    private boolean closing;
++
++    private final Runnable tick = new Runnable() {
++        @Override
++        public void run() {
++            if (closing) {
++                step++;
++                if (step >= STEPS) {
++                    setOpenness(0f);
++                    closing = false;
++                    postDelayed(this, HOLD_MS);
++                    return;
++                }
++            } else {
++                step--;
++                if (step <= 0) {
++                    setOpenness(1f);
++                    setVisibility(GONE);
++                    return;
++                }
++            }
++            setOpenness(1f - step / (float) STEPS);
++            postDelayed(this, STEP_MS);
++        }
++    };
++
++    public ApertureView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        ink.setStyle(Paint.Style.FILL);
++        ink.setColor(context.getColor(R.color.gray_60));
++        setVisibility(GONE);
++        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++    }
++
++    private void setOpenness(float openness) {
++        this.openness = openness;
++        invalidate();
++    }
++
++    public void fire() {
++        if (getVisibility() == VISIBLE) return;
++        removeCallbacks(tick);
++        step = 1;
++        closing = true;
++        setOpenness(1f - 1f / STEPS);
++        setVisibility(VISIBLE);
++        postDelayed(tick, STEP_MS);
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        removeCallbacks(tick);
++        openness = 1f;
++        setVisibility(GONE);
++        super.onDetachedFromWindow();
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        if (openness >= 1f) return;
++        float w = getWidth(), h = getHeight();
++        if (openness <= 0f) {
++            canvas.drawRect(0, 0, w, h, ink);
++            return;
++        }
++        path.reset();
++        path.setFillType(Path.FillType.EVEN_ODD);
++        path.addRect(0, 0, w, h, Path.Direction.CW);
++        path.addCircle(w / 2f, h / 2f, (float) (Math.hypot(w, h) / 2.0) * openness, Path.Direction.CW);
++        canvas.drawPath(path, ink);
++    }
++}
+diff --git a/app/src/main/java/com/kompakt/camera/FrameView.java b/app/src/main/java/com/kompakt/camera/FrameView.java
+new file mode 100644
+index 0000000..0a76e23
+--- /dev/null
++++ b/app/src/main/java/com/kompakt/camera/FrameView.java
+@@ -0,0 +1,61 @@
++/*
++ * SPDX-FileCopyrightText: KompaktOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.kompakt.camera;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.RectF;
++import android.util.AttributeSet;
++import android.view.View;
++
++import org.lineageos.aperture.R;
++
++/**
++ * Kompakt: the viewfinder's frame. Outside a rounded rectangle the corners are paper, so the
++ * picture never reaches the screen's edge; an ink outline runs along the curve. Touches pass
++ * through to the viewfinder underneath.
++ */
++public class FrameView extends View {
++    private static final float RADIUS_DP = 12f;
++    private static final float STROKE_DP = 1.5f;
++
++    private final Paint paper = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Path corners = new Path();
++    private final RectF outline = new RectF();
++    private final float radius;
++    private final float stroke;
++
++    public FrameView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        float density = getResources().getDisplayMetrics().density;
++        radius = RADIUS_DP * density;
++        stroke = STROKE_DP * density;
++        paper.setColor(context.getColor(R.color.gray_10));
++        ink.setColor(context.getColor(R.color.gray_60));
++        ink.setStyle(Paint.Style.STROKE);
++        ink.setStrokeWidth(stroke);
++        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++    }
++
++    @Override
++    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
++        corners.reset();
++        corners.setFillType(Path.FillType.EVEN_ODD);
++        corners.addRect(0, 0, w, h, Path.Direction.CW);
++        corners.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
++        float half = stroke / 2;
++        outline.set(half, half, w - half, h - half);
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        canvas.drawPath(corners, paper);
++        canvas.drawRoundRect(outline, radius - stroke / 2, radius - stroke / 2, ink);
++    }
++}
+diff --git a/app/src/main/java/com/kompakt/camera/WrapLayout.java b/app/src/main/java/com/kompakt/camera/WrapLayout.java
+new file mode 100644
+index 0000000..c8293bd
+--- /dev/null
++++ b/app/src/main/java/com/kompakt/camera/WrapLayout.java
+@@ -0,0 +1,90 @@
++/*
++ * SPDX-FileCopyrightText: KompaktOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.kompakt.camera;
++
++import android.content.Context;
++import android.util.AttributeSet;
++import android.view.View;
++import android.view.ViewGroup;
++
++/**
++ * Kompakt: the camera options, four to a row in equal columns. Hidden options take no place,
++ * and a row with fewer than four is centred.
++ */
++public class WrapLayout extends ViewGroup {
++    private static final int COLUMNS = 4;
++
++    public WrapLayout(Context context, AttributeSet attrs) {
++        super(context, attrs);
++    }
++
++    private int visibleCount() {
++        int n = 0;
++        for (int i = 0; i < getChildCount(); i++) {
++            if (getChildAt(i).getVisibility() != GONE) n++;
++        }
++        return n;
++    }
++
++    private int columnWidth(int width) {
++        return Math.max(0, width - getPaddingLeft() - getPaddingRight()) / COLUMNS;
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        // Aperture's slide animation measures without a width: keep the one already laid out.
++        int width = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED && getWidth() > 0
++                ? getWidth() : MeasureSpec.getSize(widthMeasureSpec);
++        int column = columnWidth(width);
++        int childWidth = MeasureSpec.makeMeasureSpec(column, MeasureSpec.EXACTLY);
++        int childHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
++        int height = 0;
++        int rowHeight = 0;
++        int inRow = 0;
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            if (child.getVisibility() == GONE) continue;
++            child.measure(childWidth, childHeight);
++            rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
++            if (++inRow == COLUMNS) {
++                height += rowHeight;
++                rowHeight = 0;
++                inRow = 0;
++            }
++        }
++        height += rowHeight + getPaddingTop() + getPaddingBottom();
++        setMeasuredDimension(width, resolveSize(height, heightMeasureSpec));
++    }
++
++    @Override
++    protected void onLayout(boolean changed, int l, int t, int r, int b) {
++        int column = columnWidth(r - l);
++        int left = getPaddingLeft();
++        int total = visibleCount();
++        int y = getPaddingTop();
++        int placed = 0;
++        int inRow = 0;
++        int rowHeight = 0;
++        int x = left;
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            if (child.getVisibility() == GONE) continue;
++            if (inRow == 0) {
++                int inThisRow = Math.min(COLUMNS, total - placed);
++                x = left + (COLUMNS - inThisRow) * column / 2;
++            }
++            child.layout(x, y, x + column, y + child.getMeasuredHeight());
++            rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
++            x += column;
++            placed++;
++            if (++inRow == COLUMNS) {
++                y += rowHeight;
++                rowHeight = 0;
++                inRow = 0;
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index de88b2b..eb6c6f2 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -16,6 +16,7 @@ import android.graphics.Color
+ import android.graphics.Rect
+ import android.graphics.drawable.AnimatedVectorDrawable
+ import android.graphics.drawable.ColorDrawable
++import android.graphics.drawable.GradientDrawable
+ import android.icu.text.DecimalFormat
+ import android.net.Uri
+ import android.os.Build
+@@ -31,7 +32,6 @@ import android.view.MotionEvent
+ import android.view.ViewGroup
+ import android.view.WindowManager
+ import android.widget.Button
+-import android.widget.HorizontalScrollView
+ import android.widget.ImageButton
+ import android.widget.ImageView
+ import android.widget.Toast
+@@ -60,7 +60,6 @@ import androidx.core.content.ContextCompat
+ import androidx.core.view.ViewCompat
+ import androidx.core.view.WindowCompat
+ import androidx.core.view.WindowInsetsCompat
+-import androidx.core.view.WindowInsetsControllerCompat
+ import androidx.core.view.children
+ import androidx.core.view.isInvisible
+ import androidx.core.view.isVisible
+@@ -74,6 +73,7 @@ import coil3.request.error
+ import coil3.request.fallback
+ import coil3.size.Scale
+ import coil3.video.VideoFrameDecoder
++import com.google.android.material.shape.MaterialShapeDrawable
+ import com.google.android.material.snackbar.Snackbar
+ import com.kompakt.camera.Styles
+ import kotlinx.coroutines.CoroutineScope
+@@ -101,7 +101,6 @@ import org.lineageos.aperture.ext.slide
+ import org.lineageos.aperture.ext.slideDown
+ import org.lineageos.aperture.ext.smoothRotate
+ import org.lineageos.aperture.ext.transform
+-import org.lineageos.aperture.ext.updateBarsVisibility
+ import org.lineageos.aperture.models.AssistantIntent
+ import org.lineageos.aperture.models.CameraConfiguration
+ import org.lineageos.aperture.models.CameraFacing
+@@ -138,6 +137,7 @@ import org.lineageos.aperture.utils.ExifUtils
+ import org.lineageos.aperture.utils.GoogleLensUtils
+ import org.lineageos.aperture.utils.PermissionsManager
+ import org.lineageos.aperture.utils.ShortcutsUtils
++import org.lineageos.aperture.utils.TimeUtils
+ import org.lineageos.aperture.viewmodels.CameraViewModel
+ import java.io.ByteArrayInputStream
+ import java.io.FileNotFoundException
+@@ -159,7 +159,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     private val effectButton by lazy { findViewById<Button>(R.id.effectButton) }
+     private val exposureLevel by lazy { findViewById<VerticalSlider>(R.id.exposureLevel) }
+     private val flashButton by lazy { findViewById<ImageButton>(R.id.flashButton) }
+-    private val flipCameraButton by lazy { findViewById<ImageButton>(R.id.flipCameraButton) }
++    private val modeButton by lazy { findViewById<ImageButton>(R.id.kompaktModeButton) }
++    private val apertureView by lazy { findViewById<com.kompakt.camera.ApertureView>(R.id.kompaktApertureView) }
+     private val galleryButtonCardView by lazy { findViewById<CardView>(R.id.galleryButtonCardView) }
+     private val galleryButtonIconImageView by lazy { findViewById<ImageView>(R.id.galleryButtonIconImageView) }
+     private val galleryButtonPreviewImageView by lazy { findViewById<ImageView>(R.id.galleryButtonPreviewImageView) }
+@@ -168,15 +169,17 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     private val gridView by lazy { findViewById<GridView>(R.id.gridView) }
+     private val islandView by lazy { findViewById<IslandView>(R.id.islandView) }
+     private val lensSelectorLayout by lazy { findViewById<LensSelectorLayout>(R.id.lensSelectorLayout) }
+-    private val cameraFacingText by lazy { findViewById<TextView>(R.id.cameraFacingText) }
++    private val stylePill by lazy { findViewById<TextView>(R.id.kompaktStylePill) }
+     private val levelerView by lazy { findViewById<LevelerView>(R.id.levelerView) }
+     private val mainLayout by lazy { findViewById<ConstraintLayout>(R.id.mainLayout) }
+     private val micButton by lazy { findViewById<Button>(R.id.micButton) }
+     private val previewBlurView by lazy { findViewById<PreviewBlurView>(R.id.previewBlurView) }
++    private val primaryBarLayout by lazy { findViewById<ConstraintLayout>(R.id.primaryBarLayout) }
+     private val proButton by lazy { findViewById<ImageButton>(R.id.proButton) }
+     private val screenFlashView by lazy { findViewById<ScreenFlashView>(R.id.screenFlashView) }
+     private val secondaryBottomBarLayout by lazy { findViewById<ConstraintLayout>(R.id.secondaryBottomBarLayout) }
+-    private val secondaryTopBarLayout by lazy { findViewById<HorizontalScrollView>(R.id.secondaryTopBarLayout) }
++    // Kompakt: the options are a sheet inside the viewfinder (com.kompakt.camera.WrapLayout).
++    private val secondaryTopBarLayout by lazy { findViewById<ViewGroup>(R.id.secondaryTopBarLayout) }
+     private val settingsButton by lazy { findViewById<Button>(R.id.settingsButton) }
+     private val shutterButton by lazy { findViewById<ImageButton>(R.id.shutterButton) }
+     private val styleButton by lazy { findViewById<Button>(R.id.styleButton) }
+@@ -298,12 +301,24 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+     private val forceTorchSnackbar by lazy {
+         Snackbar.make(
+-            secondaryBottomBarLayout, R.string.force_torch_help, Snackbar.LENGTH_INDEFINITE
++            mainLayout, R.string.force_torch_help, Snackbar.LENGTH_INDEFINITE
+         )
+-            .setAnchorView(secondaryBottomBarLayout)
++            .setAnchorView(R.id.primaryBarLayout)
+             .setAction(android.R.string.ok) {
+                 viewModel.setForceModeHelpShown(true)
+             }
++            .outlined()
++    }
++
++    // Kompakt: the theme gives snackbars paper, ink text and the frame's width; this adds the ink outline.
++    private fun Snackbar.outlined(): Snackbar = apply {
++        val ink = getColor(R.color.gray_60)
++        val stroke = 1.5f * resources.displayMetrics.density
++        when (val background = view.background) {
++            is MaterialShapeDrawable -> background.setStroke(stroke, ink)
++            is GradientDrawable -> background.setStroke(stroke.toInt(), ink)
++        }
++        view.elevation = 0f
+     }
+ 
+     enum class ShutterAnimation(val resourceId: Int) {
+@@ -373,12 +388,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         // Enable edge-to-edge
+         enableEdgeToEdge()
+ 
+-        // Hide the status bars
+-        // Kompakt: transient, so a swipe from the top shows them briefly and they hide again.
+-        window.updateBarsVisibility(
+-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+-            statusBars = false,
+-        )
++        // Kompakt: the status bar stays, as in every other app on this phone; the frame starts under it.
+ 
+         // Force dark navigation bar
+         WindowCompat.getInsetsController(window, window.decorView)
+@@ -425,7 +435,17 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 rightMargin = insets.right
+             }
+ 
++            // Kompakt: the frame sits 4dp under the status bar (the bar's own padding is the rest);
++            // the shutter row sits above any navigation bar.
++            viewFinder.updateLayoutParams<ViewGroup.MarginLayoutParams> {
++                topMargin = 4.px + insets.top
++            }
++            primaryBarLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
++                bottomMargin = insets.bottom
++            }
++
+             capturePreviewLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
++                topMargin = insets.top
+                 bottomMargin = insets.bottom
+                 leftMargin = insets.left
+                 rightMargin = insets.right
+@@ -436,12 +456,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         // Set secondary top bar button callbacks
+         aspectRatioButton.setOnClickListener { viewModel.cyclePhotoAspectRatio() }
+-        styleButton.setOnClickListener {
+-            val video = viewModel.cameraMode.value == CameraMode.VIDEO
+-            Styles.cycle(this, video)
+-            updateStyleButton(viewModel.cameraMode.value)
+-            viewModel.applyVideoStyle()
+-        }
++        styleButton.setOnClickListener { cycleStyle() }
+         videoQualityButton.setOnClickListener { viewModel.cycleVideoQuality() }
+         videoFrameRateButton.setOnClickListener { viewModel.cycleVideoFrameRate() }
+         videoDynamicRangeButton.setOnClickListener { viewModel.cycleVideoDynamicRange() }
+@@ -520,7 +535,12 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         }
+ 
+         // Set primary bar button callbacks
+-        flipCameraButton.setOnClickListener { viewModel.flipCamera() }
++        // Kompakt: the pill in the frame's top steps the Style; the round button steps Photo, Video, Scan.
++        stylePill.setOnClickListener { cycleStyle() }
++        modeButton.setOnClickListener {
++            val modes = CameraMode.entries
++            viewModel.setCameraMode(modes[(modes.indexOf(viewModel.cameraMode.value) + 1) % modes.size])
++        }
+ 
+         videoRecordingStateButton.setOnClickListener {
+             viewModel.onVideoRecordingStateButtonPress()
+@@ -663,6 +683,45 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         false -> handleHardwareKeyUp(keyCode, event) ?: super.onKeyUp(keyCode, event)
+     }
+ 
++    // Kompakt: the pill and the mode button
++
++    // Only recording changes what they show; a photo being taken just ignores taps, so nothing repaints.
++    private fun updateModeButton() {
++        val state = viewModel.cameraState.value
++        modeButton.isInvisible = viewModel.inSingleCaptureMode.value || state.isRecordingVideo
++        modeButton.isClickable = state == CameraState.IDLE
++    }
++
++    /**
++     * The pill is an indicator: it shows the Style the next capture gets only while one is on
++     * (nothing for Normal), and the time while recording. A tap steps the styles.
++     */
++    private fun updateStylePill() {
++        val state = viewModel.cameraState.value
++        if (state.isRecordingVideo) {
++            stylePill.setCompoundDrawablesRelative(null, null, null, null)
++            stylePill.isClickable = false
++            stylePill.isVisible = true
++            return
++        }
++        val video = viewModel.cameraMode.value == CameraMode.VIDEO
++        val style = Styles.get(this, video)
++        stylePill.isVisible = style != Styles.NORMAL
++        if (style == Styles.NORMAL) return
++        stylePill.isClickable = state == CameraState.IDLE
++        val icon = ContextCompat.getDrawable(this, Styles.icon(style, video))?.apply {
++            setBounds(0, 0, 20.px, 20.px)
++        }
++        stylePill.setCompoundDrawablesRelative(icon, null, null, null)
++        stylePill.setText(Styles.label(style))
++    }
++
++    private fun cycleStyle() {
++        Styles.cycle(this, viewModel.cameraMode.value == CameraMode.VIDEO)
++        updateStyleButton(viewModel.cameraMode.value)
++        viewModel.applyVideoStyle()
++    }
++
+     /**
+      * This is a method that can be overridden to set the initial camera mode and facing.
+      * It's gonna have priority over shared preferences and intents.
+@@ -679,18 +738,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                         forceTorchSnackbar.show()
+                     }
+ 
+-                    is Event.FlipCameraAnimation ->
+-                        (flipCameraButton.drawable as AnimatedVectorDrawable).start()
++                    is Event.FlipCameraAnimation -> {}
+ 
+                     is Event.PhotoCaptureStatus -> when (event) {
+-                        is Event.PhotoCaptureStatus.CaptureStarted -> {
+-                            viewFinder.foreground = ColorDrawable(Color.BLACK)
+-                            ValueAnimator.ofInt(0, 255, 0).apply {
+-                                addUpdateListener { anim ->
+-                                    viewFinder.foreground.alpha = anim.animatedValue as Int
+-                                }
+-                            }.start()
+-                        }
++                        // Kompakt: an ink iris instead of a black fade (no greys on e-ink)
++                        is Event.PhotoCaptureStatus.CaptureStarted -> apertureView.fire()
+ 
+                         is Event.PhotoCaptureStatus.ImageSaved -> {
+                             if (!viewModel.inSingleCaptureMode.value) {
+@@ -747,6 +799,20 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+                 // Update camera mode selector
+                 cameraModeSelectorLayout.setCurrentCameraMode(cameraMode)
++                modeButton.setImageResource(
++                    when (cameraMode) {
++                        CameraMode.PHOTO -> R.drawable.kompakt_ic_mode_photo
++                        CameraMode.VIDEO -> R.drawable.kompakt_ic_mode_video
++                        CameraMode.QR -> R.drawable.kompakt_ic_mode_scan
++                    }
++                )
++                modeButton.contentDescription = getString(
++                    when (cameraMode) {
++                        CameraMode.PHOTO -> R.string.camera_mode_photo
++                        CameraMode.VIDEO -> R.string.camera_mode_video
++                        CameraMode.QR -> R.string.camera_mode_qr
++                    }
++                )
+             }
+         }
+ 
+@@ -783,13 +849,6 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                         availableCameras,
+                     )
+ 
+-                    // Kompakt: show which camera is in use where the lens selector was.
+-                    cameraFacingText.setText(
+-                        when (it.cameraFacing) {
+-                            CameraFacing.FRONT -> R.string.kompakt_camera_front
+-                            else -> R.string.kompakt_camera_back
+-                        }
+-                    )
+                 }
+             }
+         }
+@@ -884,6 +943,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+                 // Update camera mode selector
+                 cameraModeSelectorLayout.setInSingleCaptureMode(inSingleCaptureMode)
++                updateModeButton()
+             }
+         }
+ 
+@@ -901,8 +961,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 // Update primary bar buttons
+                 galleryButtonCardView.isEnabled = cameraState == CameraState.IDLE
+                 // Shutter button must stay enabled
+-                flipCameraButton.isEnabled = cameraState == CameraState.IDLE
+                 videoRecordingStateButton.isVisible = cameraState.isRecordingVideo
++                updateModeButton()
++                updateStylePill()
+ 
+                 // Update camera mode selector
+                 cameraModeSelectorLayout.setCameraState(cameraState)
+@@ -954,7 +1015,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 // Rotate primary bar buttons
+                 galleryButtonCardView.smoothRotate(compensationValue)
+                 shutterButton.smoothRotate(compensationValue)
+-                flipCameraButton.smoothRotate(compensationValue)
++                modeButton.smoothRotate(compensationValue)
+ 
+                 // Rotate capture preview
+                 capturePreviewLayout.setScreenRotation(screenRotation)
+@@ -1071,14 +1132,15 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             viewModel.thermalStatus.collectLatest { thermalStatus ->
+                 val showSnackBar = { stringId: Int ->
+                     Snackbar.make(
+-                        secondaryBottomBarLayout,
++                        mainLayout,
+                         stringId,
+                         Snackbar.LENGTH_INDEFINITE
+                     )
+-                        .setAnchorView(secondaryBottomBarLayout)
++                        .setAnchorView(R.id.primaryBarLayout)
+                         .setAction(android.R.string.ok) {
+                             // Do nothing
+                         }
++                        .outlined()
+                         .show()
+                 }
+ 
+@@ -1129,10 +1191,15 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             viewModel.tapToFocusInfoState.collectLatest { tapToFocusInfoState ->
+                 when (tapToFocusInfoState.focusState) {
+                     CameraController.TAP_TO_FOCUS_STARTED -> {
+-                        viewFinderFocus.x =
+-                            tapToFocusInfoState.tapPoint!!.x - (viewFinderFocus.width / 2)
+-                        viewFinderFocus.y =
+-                            tapToFocusInfoState.tapPoint!!.y - (viewFinderFocus.height / 2)
++                        // Kompakt: the tap point is measured from the viewfinder's corner and the
++                        // viewfinder no longer fills the screen; the ring stays inside the frame.
++                        val tapPoint = tapToFocusInfoState.tapPoint!!
++                        val maxX = (viewFinder.width - viewFinderFocus.width).coerceAtLeast(0)
++                        val maxY = (viewFinder.height - viewFinderFocus.height).coerceAtLeast(0)
++                        viewFinderFocus.x = viewFinder.x +
++                            (tapPoint.x - viewFinderFocus.width / 2).coerceIn(0f, maxX.toFloat())
++                        viewFinderFocus.y = viewFinder.y +
++                            (tapPoint.y - viewFinderFocus.height / 2).coerceIn(0f, maxY.toFloat())
+                         viewFinderFocus.isVisible = true
+                         handler.removeMessages(MSG_HIDE_FOCUS_RING)
+                         ValueAnimator.ofInt(0.px, 8.px).apply {
+@@ -1338,6 +1405,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         launch {
+             viewModel.videoRecordingDuration.collectLatest { videoRecordingDuration ->
+                 cameraModeSelectorLayout.setVideoRecordingDuration(videoRecordingDuration)
++                // Kompakt: while recording, the pill shows the time; once a second, not per status.
++                if (viewModel.cameraState.value.isRecordingVideo) {
++                    val text = TimeUtils.convertNanosToString(videoRecordingDuration)
++                    if (stylePill.text.toString() != text) stylePill.text = text
++                }
+             }
+         }
+ 
+@@ -1391,12 +1463,6 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+ 
+-        launch {
+-            viewModel.canFlipCamera.collectLatest { canFlipCamera ->
+-                flipCameraButton.isInvisible = !canFlipCamera
+-            }
+-        }
+-
+         launch {
+             viewModel.islandItems.collectLatest { islandItems ->
+                 islandView.setItems(islandItems)
+@@ -1447,6 +1513,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         val style = Styles.get(this, video)
+         styleButton.setCompoundDrawablesWithIntrinsicBounds(0, Styles.icon(style, video), 0, 0)
+         styleButton.setText(Styles.label(style))
++        updateStylePill()
+     }
+ 
+     private fun startShutterAnimation(shutterAnimation: ShutterAnimation) {
+@@ -1730,7 +1797,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             uri?.also {
+                 galleryButtonPreviewImageView.load(uri) {
+                     decoderFactory(VideoFrameDecoder.Factory())
+-                    crossfade(true)
++                    // Kompakt: no fade; it cost three panel refreshes before the thumbnail settled
++                    crossfade(false)
+                     scale(Scale.FILL)
+                     size(75.px)
+                     error(R.drawable.ic_image)
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/views/CountDownView.kt b/app/src/main/java/org/lineageos/aperture/ui/views/CountDownView.kt
+index e94e0f8..3c12028 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/views/CountDownView.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/views/CountDownView.kt
+@@ -74,9 +74,9 @@ class CountDownView(context: Context, attrs: AttributeSet?) : FrameLayout(
+             isInvisible = true
+             listener()
+         } else {
++            // Kompakt: a still ink number in a paper circle, centred by the layout. The upstream
++            // white number that grew and faded was invisible on e-ink over the picture.
+             remainingSecondsView.text = seconds.toString()
+-            // Fade-out animation.
+-            startFadeOutAnimation()
+             // Schedule the next remainingSecondsChanged() call in 1 second
+             handler.sendEmptyMessageDelayed(SET_TIMER_TEXT, 1000)
+         }
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/views/Slider.kt b/app/src/main/java/org/lineageos/aperture/ui/views/Slider.kt
+index 09d04c5..3c47e2f 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/views/Slider.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/views/Slider.kt
+@@ -25,25 +25,24 @@ import org.lineageos.aperture.models.Rotation
+ abstract class Slider @JvmOverloads constructor(
+     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
+ ) : View(context, attrs, defStyleAttr) {
+-    private val trackPaint = Paint().apply {
++    // Kompakt: no shadows (they dither on e-ink); the border is the round buttons' 1.5dp ink line.
++    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+         style = Paint.Style.FILL
+         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+-        setShadowLayer(1f, 0f, 0f, Color.BLACK)
+     }
+ 
+-    private val trackBorderPaint = Paint().apply {
++    private val trackBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+         style = Paint.Style.STROKE
+         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+-        strokeWidth = 2F
++        strokeWidth = 1.5f * context.resources.displayMetrics.density
+     }
+ 
+-    private val thumbPaint = Paint().apply {
++    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+         style = Paint.Style.FILL
+         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+-        setShadowLayer(3f, 0f, 0f, Color.BLACK)
+     }
+ 
+-    private val thumbTextPaint = Paint()
++    private val thumbTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+ 
+     private var gradientColors: IntArray
+ 
+@@ -141,6 +140,10 @@ abstract class Slider @JvmOverloads constructor(
+ 
+         // Draw circle
+         canvas.drawCircle(thumb.first, thumb.second, thumb.third, thumbPaint)
++        // Kompakt: the thumb is outlined like the track
++        canvas.drawCircle(
++            thumb.first, thumb.second, thumb.third - trackBorderPaint.strokeWidth / 2, trackBorderPaint
++        )
+ 
+         // Draw text
+         val text = textFormatter(progress)
+diff --git a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+index 3184d5c..0b0dc9f 100644
+--- a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
++++ b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+@@ -914,20 +914,12 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
+                                 IslandItem.PhotoRawEnabled(true)
+                             )
+                         }
+-
+-                        if (styles.first != Styles.NORMAL) {
+-                            add(IslandItem.Style(styles.first, false))
+-                        }
+                     }
+ 
+                     is CameraConfiguration.Video -> {
+                         if (!videoMicMode) {
+                             add(IslandItem.VideoMicMuted)
+                         }
+-
+-                        if (styles.second != Styles.NORMAL) {
+-                            add(IslandItem.Style(styles.second, true))
+-                        }
+                     }
+ 
+                     is CameraConfiguration.Qr -> {}
+diff --git a/app/src/main/res/values/kompakt_strings.xml b/app/src/main/res/values/kompakt_strings.xml
+deleted file mode 100644
+--- a/app/src/main/res/values/kompakt_strings.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- Kompakt: the camera in use, shown in the bottom bar. -->
+-<resources>
+-    <string name="kompakt_camera_front">Front</string>
+-    <string name="kompakt_camera_back">Back</string>
+-</resources>
+-- 
+2.43.0
+

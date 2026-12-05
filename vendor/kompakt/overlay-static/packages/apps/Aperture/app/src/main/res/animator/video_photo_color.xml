@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: back to photo, the disc is ink again (upstream: the secondary container colour). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <objectAnimator
+        android:duration="300"
+        android:propertyName="fillColor"
+        android:valueFrom="@color/gray_10"
+        android:valueTo="@color/gray_60" />
+</set>

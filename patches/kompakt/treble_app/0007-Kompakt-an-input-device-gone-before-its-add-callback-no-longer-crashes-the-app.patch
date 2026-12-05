@@ -1,0 +1,33 @@
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 12:36:21 +0200
+Subject: [PATCH] Kompakt: an input device gone before its add callback no
+ longer crashes the app
+
+InputManager delivers onInputDeviceAdded later, on the main looper. A
+device unplugged by then (a Bluetooth keyboard or headset that connects
+and drops) makes getInputDevice return null, and storing it in the
+device map threw a NullPointerException, seen in a user's crash log.
+Such a device is now ignored with a log line.
+---
+ app/src/main/java/me/phh/treble/app/Desktop.kt | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Desktop.kt b/app/src/main/java/me/phh/treble/app/Desktop.kt
+index cf0e333..dc2db2d 100644
+--- a/app/src/main/java/me/phh/treble/app/Desktop.kt
++++ b/app/src/main/java/me/phh/treble/app/Desktop.kt
+@@ -36,6 +36,11 @@ object Desktop: EntryStartup {
+ 
+             override fun onInputDeviceAdded(p0: Int) {
+                 val device = im.getInputDevice(p0)
++                if (device == null) {
++                    // Kompakt: this runs later on the main looper; a device unplugged by then is null (crash in a user's log)
++                    Log.d("PHH", "Input device $p0 vanished before it was seen")
++                    return
++                }
+                 devices[p0] = device
+ 
+                 Log.d("PHH", "Received new device! $device")
+-- 
+2.43.0
+

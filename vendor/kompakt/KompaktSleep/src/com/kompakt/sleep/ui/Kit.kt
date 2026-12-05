@@ -330,6 +330,15 @@ class Kit(private val a: Activity) {
         showSheet(dialog, column)
     }
 
+    /** A sheet that asks: its title, the paragraphs, and two buttons; [cancel] only closes it. */
+    fun askSheet(title: String, paragraphs: List<String>, confirm: String, cancel: String, onConfirm: () -> Unit) {
+        val dialog = Dialog(a)
+        val column = sheetColumn(title, null)
+        paragraphs.forEach { column.addView(note(it)) }
+        column.addView(buttonRow(cancel to { dialog.dismiss() }, confirm to { dialog.dismiss(); onConfirm() }))
+        showSheet(dialog, column)
+    }
+
     /** A small picture of the sleep screen at the panel's 3:5, for a row's right side; outlined, empty until loaded. */
     fun thumbnail(picture: android.graphics.Bitmap?): View = FrameLayout(a).apply {
         background = outline(2, 2)

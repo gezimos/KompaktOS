@@ -214,6 +214,11 @@
     <string name="light_short">Lighter dark greys</string>
     <string name="key_vibration_note">A short buzz on every key</string>
     <string name="per_app_enable_note">Each app opens in its own mode</string>
+    <string name="app_list_loading">Loading apps</string>
+    <string name="app_tab_master">Master</string>
+    <string name="app_tab_custom">Custom</string>
+    <string name="app_custom_empty">Every app follows the master mode.</string>
+    <string name="app_master_empty">Every app has a setting of its own.</string>
     <string name="offline_locked_note">Always cut by the switch itself</string>
     <string name="battery_hysteresis_note">Starts again a little under the limit</string>
     <string name="finger_row_note">Swipes, taps and holds on the sensor</string>
@@ -268,11 +273,11 @@
     <string name="diag_ours_built">KompaktOS, built %1$s</string>
     <string name="diag_mudita">Mudita\'s</string>
     <string name="light_curve_row">Auto brightness curve</string>
-    <string name="light_curve_note">The front light learns from the brightness slider. With auto brightness on, move the slider to the light you want: from then on, in that much light, it comes up at that level by itself, and between the lights it has learned it slides from one to the next. The last choice for a light wins. Below is what it has learned, as lux and percent of full light. Reset forgets it all.</string>
+    <string name="light_curve_note">The front light learns from the brightness slider. With auto brightness on, move the slider to the light you want: from then on, in that much light, it comes up at that level by itself, and between the lights it has learned it slides from one to the next. The last choice for a light wins. Below is what it has learned, as lux and the front light\'s number, 1 to 255. Reset forgets it all.</string>
     <string name="light_curve_off">Off</string>
-    <string name="light_curve_percent">%1$d%%</string>
     <string name="light_curve_now">Now: %1$d lux  ·  %2$s</string>
     <string name="light_curve_lux">%1$d lux</string>
+    <string name="light_curve_edit_note">Drag to the light you want in this much light. Off is the left end.</string>
 
     <!-- SpeedGuard: the sleep clean and Keep closed (BackgroundGuard). -->
     <string name="bg_section">SpeedGuard</string>

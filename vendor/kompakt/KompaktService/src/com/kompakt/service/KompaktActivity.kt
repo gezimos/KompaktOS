@@ -73,6 +73,8 @@ class KompaktActivity : Activity() {
     private var lookSub = LOOK_FONT
     /** Which of the SpeedGuard page's tabs is open: 0 Rules, 1 Never close, 2 Closed. */
     private var bgSub = 0
+    /** Per-app e-ink modes: 0 the apps on the master mode, 1 the ones with a setting of their own. */
+    private var appSub = 0
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -407,6 +409,11 @@ class KompaktActivity : Activity() {
             TAB_SPEED -> backgroundPage(page)
             PAGE_FINGER -> fingerPage().forEach { page.add(it) }
             PAGE_APP_MODES -> {
+                pinned = underlineTabs(listOf(getString(R.string.app_tab_master),
+                    getString(R.string.app_tab_custom)), appSub) { i ->
+                    appSub = i
+                    select(PAGE_APP_MODES)
+                }
                 page.add(sectionWithInfo(getString(R.string.display_app_modes)) {
                     showSheet(sheetColumn(getString(R.string.display_app_modes),
                         getString(R.string.app_modes_note)))
@@ -420,9 +427,27 @@ class KompaktActivity : Activity() {
                     Prefs.setPerAppEnabled(this, on)
                     if (!on) Eink.setMode(Prefs.mode(this))
                 })
-                appRows({ pkg -> appModeValue(pkg) }) { pkg, name, refresh ->
-                    pickMode(pkg, name, refresh)
-                }.forEach { page.add(it) }
+                // Names and icons load off the main thread once; opening every APK here on each
+                // resume took over 5 s with many apps installed (input ANR).
+                val apps = BackgroundGuard.launcherApps(this)
+                if (AppLook.ready(apps, INK)) {
+                    val custom = appSub == 1
+                    val shown = apps.filter { Prefs.appChanged(this, it.packageName) == custom }
+                    if (shown.isEmpty()) page.add(note(getString(
+                        if (custom) R.string.app_custom_empty else R.string.app_master_empty)))
+                    appRows(shown, { pkg -> appModeValue(pkg) }) { pkg, name, refresh ->
+                        // An app that changes tab leaves this one when its sheet closes, not while it is open.
+                        pickMode(pkg, name, refresh) {
+                            if (current == PAGE_APP_MODES && appSub == (if (custom) 1 else 0) &&
+                                Prefs.appChanged(this, pkg) != custom) select(PAGE_APP_MODES)
+                        }
+                    }.forEach { page.add(it) }
+                } else {
+                    page.add(note(getString(R.string.app_list_loading)))
+                    AppLook.load(packageManager, apps, INK, { appIconBitmap(it) }) {
+                        runOnUiThread { if (current == PAGE_APP_MODES && !isDestroyed) select(PAGE_APP_MODES) }
+                    }
+                }
             }
             TAB_OFFLINE -> {
                 page.add(sectionWithInfo(getString(R.string.offline_section)) {
@@ -1353,11 +1378,15 @@ class KompaktActivity : Activity() {
     /** The auto brightness curve: a front light number per kind of light, and what the sensor sees now. */
     private fun lightCurvePage(): List<View> {
         val out = ArrayList<View>()
-        // The note and Reset to default live in the info sheet; Reset forgets what the slider taught.
+        // The note, the curve as a graph and Reset to default live in the info sheet; Reset forgets what the slider taught.
         out.add(sectionWithInfo(getString(R.string.light_curve_row)) {
             val column = sheetColumn(getString(R.string.light_curve_row),
                 getString(R.string.light_curve_note))
             lateinit var dialog: android.app.Dialog
+            val (lux, steps) = LightCurve.points(this)
+            column.addView(LightGraph(this, lux, steps, INK, PAPER).apply {
+                setPadding(dp(GUTTER), dp(8), dp(GUTTER), dp(8))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(160)))
             column.addView(buttonRow(getString(R.string.reset_default) to {
                 LightCurve.reset(this)
                 dialog.dismiss()
@@ -1367,17 +1396,60 @@ class KompaktActivity : Activity() {
         })
         val now = note(getString(R.string.diag_reading))
         out.add(now)
-        // What the slider has taught it: the light at each point, read only; the slider is how it changes.
+        // What the slider has taught it: the light at each point; a tap sets the point by hand.
         val (x, y) = LightCurve.points(this)
         x.indices.forEach { i ->
-            out.add(factRow(getString(R.string.light_curve_lux, x[i].roundToInt()),
-                LightCurve.label(this, y[i].roundToInt())))
+            val shown = valueView(LightCurve.label(this, y[i].roundToInt()))
+            out.add(valueRow(getString(R.string.light_curve_lux, x[i].roundToInt()), shown) {
+                editLightPoint(i, x[i].roundToInt(), shown)
+            })
         }
         watchLux { value ->
             now.text = getString(R.string.light_curve_now, value,
                 LightCurve.label(this, LightCurve.at(this, value.toFloat())))
         }
         return out
+    }
+
+    /** A sheet that sets one point of the curve: a slider, its number shown as the page shows it, kept when let go. */
+    private fun editLightPoint(index: Int, lux: Int, shown: TextView) {
+        val (x, y) = LightCurve.points(this)
+        if (index !in y.indices) return
+        val column = sheetColumn(getString(R.string.light_curve_lux, lux),
+            getString(R.string.light_curve_edit_note))
+        val label = valueView(LightCurve.label(this, y[index].roundToInt())).apply {
+            textSize = 20f
+            gravity = Gravity.CENTER
+        }
+        val slider = LightSlider(this, y[index].roundToInt(), INK, PAPER,
+            onMove = { step -> label.text = LightCurve.label(this, step) },
+            onPick = { step ->
+                LightCurve.set(this, index, step)
+                shown.text = LightCurve.label(this, step)
+                // Raising the last point puts an Off point past it: the page gains a row.
+                if (LightCurve.points(this).first.size != x.size) select(PAGE_LIGHT_CURVE)
+            })
+        // One row: − on the left, the number in the middle, + on the right; plain glyphs, one number a tap.
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(GUTTER), dp(8), dp(GUTTER), 0)
+        }
+        fun stepGlyph(glyph: String, delta: Int) = TextView(this).apply {
+            text = glyph
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(INK)
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setOnClickListener { slider.step(delta) }
+        }
+        controls.addView(stepGlyph("−", -1), LinearLayout.LayoutParams(dp(ROW_HEIGHT), dp(ROW_HEIGHT)))
+        controls.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        controls.addView(stepGlyph("+", 1), LinearLayout.LayoutParams(dp(ROW_HEIGHT), dp(ROW_HEIGHT)))
+        column.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        column.addView(slider.apply { setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(8)) },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        showSheet(column)
     }
 
     /** Follows the light sensor while a page shows its reading; select and onPause stop it. */
@@ -1559,20 +1631,27 @@ class KompaktActivity : Activity() {
 
     /** A row per launchable app, showing the value it will get: its e-ink mode, invert or light colour. */
     private fun appRows(
+        apps: List<android.content.pm.ApplicationInfo>,
         valueOf: (String) -> String,
         onPick: (String, String, () -> Unit) -> Unit,
-    ): List<View> {
-        val pm = packageManager
-        return BackgroundGuard.launcherApps(this)
-            .map { it to it.loadLabel(pm).toString() }
-            .sortedBy { it.second.lowercase() }
-            .map { (app, name) ->
-                val pkg = app.packageName
-                // The row updates itself: rebuilding the page would throw the list back to the top.
-                val mode = noteView(valueOf(pkg))
-                row(name, null, null, { onPick(pkg, name) { mode.text = valueOf(pkg) } },
-                    appIcon(app.loadIcon(pm)), mode)
-            }
+    ): List<View> = apps
+        .mapNotNull { app -> AppLook.get(app, INK)?.let { app to it } }
+        .sortedBy { it.second.label.lowercase() }
+        .map { (app, look) ->
+            val pkg = app.packageName
+            val name = look.label
+            // The row updates itself: rebuilding the page would throw the list back to the top.
+            val mode = noteView(valueOf(pkg))
+            row(name, null, null, { onPick(pkg, name) { mode.text = valueOf(pkg) } },
+                android.graphics.drawable.BitmapDrawable(resources, look.icon), mode)
+        }
+
+    /** An app's ink icon drawn once into a bitmap the row's size, so it can be made off the main thread and kept. */
+    private fun appIconBitmap(icon: android.graphics.drawable.Drawable): android.graphics.Bitmap {
+        val size = dp(32)
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        appIcon(icon).apply { setBounds(0, 0, size, size) }.draw(android.graphics.Canvas(bitmap))
+        return bitmap
     }
 
     /** An app's icon as its symbol in ink: the monochrome layer when it has one, else the foreground layer, else the whole icon, in two inks. */
@@ -1587,7 +1666,7 @@ class KompaktActivity : Activity() {
     }
 
     /** Mode chooser for one package; invert lives here, last, because it is not a panel mode. */
-    private fun pickMode(pkg: String, name: String, refresh: () -> Unit) {
+    private fun pickMode(pkg: String, name: String, refresh: () -> Unit, onClose: () -> Unit = {}) {
         // The heading says which mode is on, the way the Display heading does --
         // the circles are icons, so without it the sheet never names the choice.
         val heading = sheetLabel(
@@ -1650,6 +1729,7 @@ class KompaktActivity : Activity() {
                 refresh()
             }))
         dialog = showSheet(column)
+        dialog.setOnDismissListener { onClose() }
     }
 
     /** One app's dither pattern: its own, or the master one's. */
@@ -2381,4 +2461,44 @@ class SheetFrame(paper: Int, ink: Int, private val radius: Float, stroke: Float)
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Kompakt: launcher apps' names and ink icons, loaded on one background thread and kept for the
+ * process. Keyed by install path, which changes when an app updates, and by the ink colour.
+ */
+private object AppLook {
+    class Look(val label: String, val icon: android.graphics.Bitmap)
+
+    private val looks = java.util.concurrent.ConcurrentHashMap<String, Look>()
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun key(app: android.content.pm.ApplicationInfo, ink: Int) =
+        "${app.packageName}@${app.sourceDir}#$ink"
+
+    fun get(app: android.content.pm.ApplicationInfo, ink: Int): Look? = looks[key(app, ink)]
+
+    fun ready(apps: List<android.content.pm.ApplicationInfo>, ink: Int) =
+        apps.all { looks.containsKey(key(it, ink)) }
+
+    fun load(
+        pm: android.content.pm.PackageManager,
+        apps: List<android.content.pm.ApplicationInfo>,
+        ink: Int,
+        render: (android.graphics.drawable.Drawable) -> android.graphics.Bitmap,
+        done: () -> Unit,
+    ) {
+        loader.execute {
+            apps.forEach { app ->
+                val k = key(app, ink)
+                if (looks.containsKey(k)) return@forEach
+                try {
+                    looks[k] = Look(app.loadLabel(pm).toString(), render(app.loadIcon(pm)))
+                } catch (t: Throwable) {
+                    android.util.Log.w("Kompakt", "app look ${app.packageName}: $t")
+                }
+            }
+            done()
+        }
+    }
 }

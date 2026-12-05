@@ -28,8 +28,8 @@ import java.util.concurrent.TimeUnit
  * at all removes it (the cover is off in KOReader).
  */
 object Cover {
-    /** KOReader's builds: release, F-Droid, debug. */
-    val KOREADER = listOf("org.koreader.launcher", "org.koreader.launcher.fdroid", "org.koreader.launcher.debug")
+    /** KOReader's builds: the Kompakt build (its own name since kompakt8), release, F-Droid, debug. */
+    val KOREADER = listOf("org.koreader.launcher.kompakt", "org.koreader.launcher", "org.koreader.launcher.fdroid", "org.koreader.launcher.debug")
 
     /** Who has shown which cover: the Book cover kind, and the lock in KOReader. */
     const val KIND = "kind"

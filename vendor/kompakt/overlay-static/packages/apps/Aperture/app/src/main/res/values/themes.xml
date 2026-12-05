@@ -4,18 +4,41 @@
     <style name="Theme.Aperture.Camera" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/gray_10</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="elevationOverlayEnabled">false</item>
+        <item name="snackbarStyle">@style/Kompakt.Snackbar</item>
+        <item name="snackbarTextViewStyle">@style/Kompakt.Snackbar.Text</item>
+        <item name="snackbarButtonStyle">@style/Kompakt.Snackbar.Button</item>
         <item name="enableEdgeToEdge">true</item>
     </style>
 
-    <!-- Kompakt: as upstream, without the monospace typeface, so the labels follow the system font. -->
+    <!-- Kompakt: snackbars in paper and ink, the viewfinder's width (15dp in), no shadow; the ink outline is set in code. -->
+    <style name="Kompakt.Snackbar" parent="Widget.Material3.Snackbar">
+        <item name="android:layout_margin">15dp</item>
+        <item name="backgroundTint">@color/gray_10</item>
+        <item name="elevation">0dp</item>
+        <item name="shapeAppearance">@style/Kompakt.Snackbar.Shape</item>
+    </style>
+    <style name="Kompakt.Snackbar.Shape" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+    <style name="Kompakt.Snackbar.Text" parent="Widget.Material3.Snackbar.TextView">
+        <item name="android:textColor">@color/gray_60</item>
+    </style>
+    <style name="Kompakt.Snackbar.Button" parent="Widget.Material3.Button.TextButton.Snackbar">
+        <item name="android:textColor">@color/gray_60</item>
+    </style>
+
+    <!-- Kompakt: the system font. An overlay style merges with upstream's, so its monospace typeface is overridden, not left out. -->
     <style name="Theme.Aperture.Camera.SecondaryTopBarButton" parent="Theme.Aperture.Camera.SecondaryBarButton">
         <item name="android:layout_width">96dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:hyphenationFrequency">normal</item>
         <item name="android:maxLines">3</item>
         <item name="android:paddingHorizontal">0dp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:typeface">sans</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

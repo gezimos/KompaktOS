@@ -6,18 +6,20 @@ Subject: [PATCH] Kompakt: an app can be drawn in ink
 Force dark gains two ink types. In an app listed in kompakt_ink_packages
 every fill it draws is white when it is pale (light and washed-out) and
 black otherwise, so a strong colour like WhatsApp green is ink. Text and
-icons take the theme's ink in full. Photos and other bitmaps keep their
-pixels. The Kompakt app writes the list.
+icons take the theme's ink in full. Photos keep their greys, stretched so
+the lightest and darkest 15 % are white and black; a nine-patch, the
+app's own bubble or card, is black or white like a fill. The Kompakt app
+writes the list.
 ---
  core/java/android/provider/Settings.java      |  9 ++
  core/java/android/view/ViewRootImpl.java      | 22 +++++
  .../java/android/graphics/ForceDarkType.java  | 12 +++
- libs/hwui/CanvasTransform.cpp                 | 85 +++++++++++++++++++
- libs/hwui/CanvasTransform.h                   | 15 +++-
- libs/hwui/RecordingCanvas.cpp                 | 24 ++++++
+ libs/hwui/CanvasTransform.cpp                 | 133 ++++++++++++++++++++++
+ libs/hwui/CanvasTransform.h                   |  19 +++-
+ libs/hwui/RecordingCanvas.cpp                 |  38 ++++++
  libs/hwui/RenderNode.cpp                      |  8 ++
  libs/hwui/utils/ForceDark.h                   |  9 +-
- 8 files changed, 182 insertions(+), 2 deletions(-)
+ 8 files changed, 248 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
 index 36e2193..58183f7 100644
@@ -108,7 +110,7 @@ index d21aef3..cf055ab 100644
      @Retention(RetentionPolicy.SOURCE)
      public @interface ForceDarkTypeDef {}
 diff --git a/libs/hwui/CanvasTransform.cpp b/libs/hwui/CanvasTransform.cpp
-index e8bf03b..c7e34bb 100644
+index e8bf03bd1339..968d076da5fd 100644
 --- a/libs/hwui/CanvasTransform.cpp
 +++ b/libs/hwui/CanvasTransform.cpp
 @@ -21,8 +21,10 @@
@@ -169,7 +171,7 @@ index e8bf03b..c7e34bb 100644
          default:
              return color;
      }
-@@ -160,7 +195,57 @@ bool transformPaint(ColorTransform transform, SkPaint* paint) {
+@@ -160,7 +195,105 @@ bool transformPaint(ColorTransform transform, SkPaint* paint) {
      return true;
  }
  
@@ -220,18 +222,66 @@ index e8bf03b..c7e34bb 100644
 +    if (filter) paint->setColorFilter(filter->makeComposed(paint->refColorFilter()));
 +}
 +
++// Kompakt: a nine-patch is the app's own fill (a bubble, a card): black or white per pixel.
++static constexpr char kInkFillSkSL[] = R"(
++    half4 main(half4 c) {
++        if (c.a <= 0) return c;
++        half3 rgb = c.rgb / c.a;
++        half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
++        half chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
++        half white = luma - 0.6 * chroma > 0.5 ? 1.0 : 0.0;
++        return half4(half3(white) * c.a, c.a);
++    }
++)";
++
++static sk_sp<SkColorFilter> inkFillFilter() {
++    static const sk_sp<SkColorFilter> filter = [] {
++        auto [e, error] = SkRuntimeEffect::MakeForColorFilter(SkString(kInkFillSkSL));
++        if (!e) {
++            ALOGE("Kompakt ink: fill filter: %s", error.c_str());
++            return sk_sp<SkColorFilter>();
++        }
++        return e->makeColorFilter(SkData::MakeEmpty());
++    }();
++    return filter;
++}
++
++// Kompakt: a picture keeps its greys, stretched: its lightest and darkest 15 % go to white and black.
++static constexpr float kInkPictureCut = 0.15f;
++
++static sk_sp<SkColorFilter> inkPictureFilter() {
++    static const sk_sp<SkColorFilter> filter = [] {
++        const float k = 1.0f / (1.0f - 2.0f * kInkPictureCut);
++        const float t = -kInkPictureCut * k;
++        const float r = 0.2126f * k, g = 0.7152f * k, b = 0.0722f * k;
++        const float m[20] = {r, g, b, 0, t,
++                             r, g, b, 0, t,
++                             r, g, b, 0, t,
++                             0, 0, 0, 1, 0};
++        return SkColorFilters::Matrix(m);
++    }();
++    return filter;
++}
++
++void inkImagePaint(ColorTransform transform, SkPaint* paint, bool fill) {
++    if (inkTint(transform, paint)) return;
++    sk_sp<SkColorFilter> filter = fill ? inkFillFilter() : inkPictureFilter();
++    if (filter) paint->setColorFilter(filter->makeComposed(paint->refColorFilter()));
++}
++
  bool transformPaint(ColorTransform transform, SkPaint* paint, BitmapPalette palette) {
 +    if (isInk(transform)) {
-+        return inkTint(transform, paint);
++        inkImagePaint(transform, paint, false);
++        return true;
 +    }
      bool shouldInvert = false;
      if (transform == ColorTransform::Invert) {
          if (palette != BitmapPalette::GrayScale && palette != BitmapPalette::Barcode &&
 diff --git a/libs/hwui/CanvasTransform.h b/libs/hwui/CanvasTransform.h
-index 1089941..85d02e6 100644
+index 108994124cd0..b4bdd2623302 100644
 --- a/libs/hwui/CanvasTransform.h
 +++ b/libs/hwui/CanvasTransform.h
-@@ -41,9 +41,22 @@ enum class ColorTransform {
+@@ -41,9 +41,26 @@ enum class ColorTransform {
      None,
      Light,
      Dark,
@@ -252,11 +302,15 @@ index 1089941..85d02e6 100644
 +// Kompakt: a vector icon under an ink transform: its tint inked, or its greys pushed to ink.
 +void inkVectorPaint(ColorTransform transform, SkPaint* paint);
 +
++// Kompakt: a bitmap under an ink transform: its tint inked, else a picture's greys stretched,
++// or a nine-patch [fill] to black or white.
++void inkImagePaint(ColorTransform transform, SkPaint* paint, bool fill);
++
  // True if the paint was modified, false otherwise
  bool transformPaint(ColorTransform transform, SkPaint* paint);
  
 diff --git a/libs/hwui/RecordingCanvas.cpp b/libs/hwui/RecordingCanvas.cpp
-index a63b1f9..2358f5c 100644
+index a63b1f90b668..b8203e4425cf 100644
 --- a/libs/hwui/RecordingCanvas.cpp
 +++ b/libs/hwui/RecordingCanvas.cpp
 @@ -1239,6 +1239,16 @@ template<>
@@ -276,7 +330,7 @@ index a63b1f9..2358f5c 100644
          if (transform == ColorTransform::Invert) {
              // Invert the colors no matter the usages of the ops to guarantee the contrast between
              // ops when we perform a full force invert
-@@ -1270,6 +1280,20 @@ constexpr color_transform_fn colorTransformForOp<DrawRippleDrawable>() {
+@@ -1270,6 +1280,34 @@ constexpr color_transform_fn colorTransformForOp<DrawRippleDrawable>() {
      };
  }
  
@@ -288,6 +342,20 @@ index a63b1f9..2358f5c 100644
 +        // Kompakt: an icon is drawn in ink; a bitmap keeps its pixels.
 +        if (isInk(transform)) {
 +            inkVectorPaint(transform, paint);
++            return;
++        }
++        transformPaint(transform, paint, op->palette);
++    };
++}
++
++template <>
++constexpr color_transform_fn colorTransformForOp<DrawImageLattice>() {
++    return [](const void* opRaw, ColorTransform transform) {
++        const DrawImageLattice* op = reinterpret_cast<const DrawImageLattice*>(opRaw);
++        SkPaint* paint = const_cast<SkPaint*>(static_cast<const SkPaint*>(&op->paint));
++        // Kompakt: a nine-patch is the app's own fill, a bubble or a card: black or white.
++        if (isInk(transform)) {
++            inkImagePaint(transform, paint, true);
 +            return;
 +        }
 +        transformPaint(transform, paint, op->palette);

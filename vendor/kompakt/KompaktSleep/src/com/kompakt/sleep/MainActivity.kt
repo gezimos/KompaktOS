@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -49,6 +50,8 @@ class MainActivity : Activity(), SettingsHost {
         const val TAB_DYNAMIC = 1
         const val TAB_EREADER = 2
         const val TAB_SETTINGS = 3
+        /** The Kompakt build of KOReader: its releases carry the APK. */
+        const val KOREADER_FORK_URL = "https://github.com/gezimos/KompaktKoreader/releases"
         /** Opens on a given tab: the Kompakt app's row, and screenshots. */
         const val EXTRA_TAB = "tab"
         /** Android's Modes: a schedule there turns "Keep the screen dark", and so Static, on. */
@@ -307,12 +310,30 @@ class MainActivity : Activity(), SettingsHost {
                 thread(name = "pick") {
                     Screens.setDynamic(applicationContext, id)
                     Updater.run(applicationContext)
+                    val switchOn = SleepScreenApi.state(applicationContext).dynamicSetting
                     runOnUiThread {
                         dynamicSub = 1      // straight to its settings
-                        if (!isDestroyed) select(tab)
+                        if (isDestroyed) return@runOnUiThread
+                        select(tab)
+                        // With the AOD switch off the phone shows the Static picture: say so, offer to turn it on.
+                        if (!switchOn) askAodOn(title)
                     }
                 }
             })
+        }
+    }
+
+    /** A dynamic screen was picked while the AOD switch is off: it shows only once the switch is on. */
+    private fun askAodOn(title: String) {
+        kit.askSheet("AOD is off", listOf(
+            "The AOD switch on your phone is off, so it shows the Static picture while it sleeps.",
+            "Turn it on to show $title instead. It is also the AOD tile in Quick Settings.",
+        ), confirm = "Enable", cancel = "Cancel") {
+            thread(name = "switch") {
+                SleepScreenApi.setDynamicSetting(applicationContext, true)
+                Updater.run(applicationContext)
+                runOnUiThread { previewFor = null; if (!isDestroyed) select(tab) }
+            }
         }
     }
 
@@ -415,7 +436,7 @@ class MainActivity : Activity(), SettingsHost {
     /** The reading apps whose page stays as the sleep screen, whichever app draws it. */
     /**
      * Three sections, each with its own info: Reading apps (whose page stays when locked), Book cover
-     * (KOReader's page or cover), and Read while phone is locked (the Kompakt KOReader's volume keys).
+     * (KOReader's page or cover), and Read while phone is locked (the Kompakt build of KOReader's volume keys).
      */
     private fun ereaderPage(page: LinearLayout) {
         val readers = SleepScreenApi.readerApps(this)
@@ -475,33 +496,55 @@ class MainActivity : Activity(), SettingsHost {
             })
             page.addView(lockedInKoreaderRow())
         }
-        if (fork != null) {
-            page.addView(kit.section("Read while phone is locked") {
-                kit.textSheet("Read while phone is locked", listOf(
-                    "With the Kompakt build of KOReader, lock the phone while reading and the volume keys " +
-                        "turn the page on the sleeping screen, so you read on without waking it.",
-                    "On, KOReader's page stays when you lock the phone and the volume keys turn it. Off, " +
-                        "a lock in KOReader shows the usual sleep screen.",
-                ))
-            })
-            val on = fork in readers
-            page.addView(kit.switchRow("Volume keys turn pages", on,
-                if (on) "In KOReader, while locked" else "Off", R.drawable.ic_book) { want ->
-                thread(name = "reader-lock") {
-                    val list = SleepScreenApi.readerApps(applicationContext).toMutableList()
-                    if (want) {
-                        if (fork !in list) list.add(fork)
-                    } else {
-                        list.remove(fork)
-                        Cover.setInReader(applicationContext, false)
-                    }
-                    SleepScreenApi.setReaderApps(applicationContext, list)
-                    runOnUiThread { if (!isDestroyed) select(tab) }
-                }
-            })
+        // Shown with or without the Kompakt build of KOReader: without it, the switch says where to get it.
+        page.addView(kit.section("Read while phone is locked") {
+            kit.textSheet("Read while phone is locked", listOf(
+                "With the Kompakt build of KOReader, lock the phone while reading and the volume keys " +
+                    "turn the page on the sleeping screen, so you read on without waking it.",
+                "On, KOReader's page stays when you lock the phone and the volume keys turn it. Off, " +
+                    "a lock in KOReader shows the usual sleep screen.",
+            ))
+        })
+        val on = fork != null && fork in readers
+        val note = when {
+            fork == null -> "Needs the Kompakt build of KOReader"
+            on -> "In KOReader, while locked"
+            else -> "Off"
         }
-        if (!cover && fork == null) {
-            page.addView(kit.note("Nothing to set yet. Book cover appears once KOReader is checked under Apps."))
+        page.addView(kit.switchRow("Volume keys turn pages", on, note, R.drawable.ic_book) { want ->
+            if (fork == null) {
+                select(tab)  // the switch goes back to off
+                if (want) koreaderForkSheet()
+                return@switchRow
+            }
+            thread(name = "reader-lock") {
+                val list = SleepScreenApi.readerApps(applicationContext).toMutableList()
+                if (want) {
+                    if (fork !in list) list.add(fork)
+                } else {
+                    list.remove(fork)
+                    Cover.setInReader(applicationContext, false)
+                }
+                SleepScreenApi.setReaderApps(applicationContext, list)
+                runOnUiThread { if (!isDestroyed) select(tab) }
+            }
+        })
+    }
+
+    /** Where to get the Kompakt build of KOReader; it installs next to any KOReader and shares its library. */
+    private fun koreaderForkSheet() {
+        kit.textSheet("Kompakt build of KOReader", listOf(
+            "Read while phone is locked needs the Kompakt build of KOReader, which turns the page " +
+                "with the volume keys while the phone is locked.",
+            "Download the APK from its Releases page on GitHub, install it, then come back and turn this on. " +
+                "It installs next to any KOReader you have, with the same books and settings.",
+        ), action = "Open GitHub") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KOREADER_FORK_URL))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+                kit.textSheet("Kompakt build of KOReader", listOf("No browser is installed. The address is $KOREADER_FORK_URL"))
+            }
         }
     }
 

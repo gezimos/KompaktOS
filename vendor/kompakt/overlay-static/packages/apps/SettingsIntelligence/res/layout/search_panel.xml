@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kompakt: copy of the stock layout; the card has the Settings search bar edge, 2px in the ink, and its 48dp height, fixed so the toolbar buttons cannot make it taller and tapping the home page bar does not resize it. -->
+<!-- Kompakt: copy of the stock layout; the card has the Settings search bar edge, 2px in the ink, and its 48dp height, fixed so the toolbar buttons cannot make it taller and tapping the home page bar does not resize it. The toolbar keeps the home bar's 20dp edges; SearchFragment trims the arrow, the overflow button and the text to their icons (patches/kompakt/packages_apps_SettingsIntelligence). -->
 <!-- Copyright (C) 2016 The Android Open Source Project
      Copyright (C) The LineageOS Project
 
@@ -45,8 +45,8 @@
                 android:id="@+id/search_toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:paddingStart="@dimen/search_bar_padding_start"
-                android:paddingEnd="@dimen/search_bar_padding_start"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
                 android:contentInsetStart="0dp"
                 android:contentInsetStartWithNavigation="0dp"
                 android:theme="?android:attr/actionBarTheme">

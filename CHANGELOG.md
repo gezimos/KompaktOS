@@ -15,6 +15,15 @@ the boot and vendor images from
   connecting. Every boot now switches calls over 4G back to MediaTek's IMS, and
   the page only offers MediaTek's IMS app. `patches/kompakt/treble_app/0006`.
 
+### Mobile network
+
+- **No data switching loop while the modem is down.** At boot or with Offline+
+  on, the data SIM command fails with RADIO_NOT_AVAILABLE; the phone then fell
+  back to ALLOW_DATA, which fails the same way, and the two went round about
+  95 times a second, each with a radio HAL lookup and a kernel log line. The
+  retry now waits the usual 5 s, and the command is sent again as soon as the
+  radio comes up. `patches/kompakt/frameworks_opt_telephony/0008`.
+
 ### Offline+
 
 - **Switching Offline+ off at the lock screen starts the modem at once.** After
@@ -36,14 +45,189 @@ the boot and vendor images from
   It now gives up on the request and tries again only when something asks for
   the fingerprint. `patches/kompakt/frameworks_base/0177`.
 
+### Sleep screen
+
+- **Kompakt Sleep, the sleep screen's own app.** Kompakt app, Display, Sleep
+  screen opens it. Static: a picture of your own or the built-in one. Dynamic:
+  a screen that updates while the phone sleeps, Kompakt AOD, Android AOD,
+  Carousel (your pictures in turn) or Book cover. E-reader: what a reading app
+  leaves when you lock. Settings: the Dynamic switch, the schedule, and the
+  e-ink mode of every sleep screen, Fast (black and white, dithered) or
+  Quality (16 greys). `vendor/kompakt/KompaktSleep`.
+- **Kompakt AOD.** The clock, the weather, the next events and the newest
+  three notifications. The clock takes the lock screen clock's face, font
+  weight and size, and messages show as the lock screen shows them: hidden
+  where the lock screen hides them. Kompakt Sleep (`Aod2Screen.kt`).
+- **Any app can draw the sleep screen.** Apps that ask for
+  `com.kompakt.permission.SET_SLEEP_SCREEN` are listed under Kompakt app,
+  Display, Sleep screen; the one picked writes its picture to
+  `content://com.kompakt.sleepscreen/image`, and it is painted at once on the
+  sleeping panel. Kompakt Sleep is the sleep app until another is picked.
+  `vendor/kompakt/KompaktService` (`SleepScreenProvider.kt`, `SleepImage.kt`).
+- **The always-on display is a sleep screen.** While dozing the display is
+  off, never in DOZE: each update of the always-on display is drawn into a
+  picture and painted on the sleeping panel by the e-ink driver, and the
+  display goes off only once the first picture is there. Needs vendor 344 or
+  later. `patches/kompakt/frameworks_base/0168`.
+- **The sleep screen API is safe against an app that floods it.** The sleep
+  app's pictures are read into memory (4 MB at most, two at a time) instead of
+  being saved to storage first. A newer picture replaces one not yet painted,
+  so the panel paints the newest as fast as it can. The same picture twice is
+  painted once, a burst is saved to storage once, huge pictures can no longer
+  crash the Kompakt app, and the wake lock is billed to the sending app in
+  battery usage. Kompakt app 440.
+- **Picking a dynamic sleep screen while AOD is off says so.** The phone
+  shows the Static picture while the AOD switch is off, whatever dynamic
+  screen is chosen, and nothing told you. Picking one now opens a sheet that
+  says the switch is off, with Enable and Cancel. Kompakt Sleep 48.
+- **The lock screen and always-on display are no longer white in dark mode
+  after an update.** Builds before the paper wallpaper stored a plain white
+  picture as the wallpaper, and an update keeps a stored wallpaper. A wallpaper
+  that is still that plain white is put back to the paper wallpaper once; a
+  picture you chose is left alone. `vendor/kompakt/KompaktService`
+  (`PaperWallpaper.kt`).
+
+### Reading
+
+- **E-reader mode: a reading app's page stays when the phone locks.** While a
+  reading app is in front, the Kompakt app tells the e-ink driver to keep the
+  page on the glass at the power-down, and the sleep screen is not drawn over
+  it. `patches/kompakt/frameworks_base/0169`, `vendor/kompakt/KompaktService`.
+- **Locked in KOReader, the volume keys turn the page.** With the display off
+  Android delivers no keys to apps. While E-reader mode keeps the page of an
+  app that can turn pages for it, the volume keys go to the Kompakt app, which
+  asks the app for its next page and has the driver paint it over the kept one
+  in 16 greys, without waking the phone. Needs the Kompakt build of KOReader
+  (gezimos/KompaktKoreader) and vendor 352 or later. Kompakt Sleep, E-reader,
+  Volume keys turn pages. `patches/kompakt/frameworks_base/0172`,
+  `vendor/kompakt/KompaktService` (`ReaderKeys.kt`).
+- **The switch shows even without the Kompakt build of KOReader.** Turned on
+  without it, a sheet says what it needs and opens the build's Releases page
+  on GitHub. From kompakt8 the build installs as its own app
+  (`org.koreader.launcher.kompakt`), next to any KOReader, and both read the
+  same `koreader` folder, so books and settings carry over; it is in the
+  reading app lists of Kompakt Sleep and the Kompakt app. It comes with
+  Simple UI by Doctor Hetfield (doctorhetfield-cmd/simpleui.koplugin), fitted
+  to the 480 x 800 screen, and its larger type began as wanderwildwood's user
+  patch in KOReader for the Kompakt (wanderwildwood/koreader-kompakt).
+  Kompakt Sleep 49, Kompakt app 445.
+- **Or the book's cover.** Kompakt Sleep, E-reader, When locked, show: Book
+  cover shows the cover KOReader saved for the open book instead of the page.
+  KOReader writes it with all-files access, which MediaStore never hears of,
+  so the Kompakt app watches the file. `vendor/kompakt/KompaktService`
+  (`CoverWatch.kt`).
+- **A Books folder.** Android makes Music, Documents and the other default
+  folders on every storage volume and keeps apps from deleting them; Books is
+  one of them now, on internal storage and on memory cards, and a volume set
+  up on an earlier build gets it once.
+  `patches/kompakt/packages_providers_MediaProvider/0002`.
+
 ### E-ink
 
+- **No black frame when the screen turns off.** Android hides the app as it
+  asks for screen-off, 100 to 260 ms before the panel blanks, and the frame
+  composed in between is black: the panel painted it, and E-reader mode kept
+  it as the page. Frames are now held from that request until the power-down.
+  `patches/kompakt/frameworks_base/0170`, with vendor 351 or later.
 - **Force black & white per app.** Apps with grey text and pastel fills, such
   as Signal or WhatsApp, can be drawn in pure black and white: pale colours
   become white, every other colour black, and text and icons are always full
-  black (white in a dark theme). Photos are left as they are. Turn on Force
+  black (white in a dark theme). Chat bubbles and cards drawn from images
+  follow the same rule. Photos keep their greys with more contrast: the
+  lightest and darkest 15 % become white and black. Turn on Force
   black & white per app in the Kompakt app, next to Invert colours.
   `patches/kompakt/frameworks_base/0174`.
+- **Per-app e-ink modes has two tabs, Master and Custom.** Master lists the
+  apps that follow the master mode; Custom the ones with a setting of their
+  own: a mode, dither pattern, Invert colours or Force black & white, and the
+  reading apps on their default Text. Each app is in one tab, both
+  alphabetical, and an app moves when its sheet closes.
+  `vendor/kompakt/KompaktService`.
+
+### Front light
+
+- **The auto brightness curve can be set by hand.** Kompakt app, Display,
+  Auto brightness curve: each light the curve knows is a row, and tapping one
+  opens a sheet with a slider for the front light in that much light, from Off
+  up, and − and + beside the number for one step at a time. Every number on
+  the page and in the sheet is Android's brightness number, 1 to 255, Off for
+  1; the percent of full light is gone. The brightness slider keeps
+  teaching the curve as before, and the info sheet now draws the curve as a
+  graph, lux along the bottom and the light up the side. Kompakt app 442.
+- **Every brightness number is a step of light.** The kernel turned numbers
+  2 to 10 into light the LED cannot show, so the bottom of the scale did
+  nothing. With kernel patch 0060 (KompaktDevice, boot 287) the light is a
+  straight line: each number adds the same light, 1 is off, 2 the dimmest,
+  255 full. A saved number means a different light under the new kernel, so
+  the Kompakt app converts its learned curve, the saved brightness and the
+  light-off memory once, to the numbers that give the same light; the
+  built-in curve and the brightness a fresh phone starts at carry the new
+  numbers. Boot and system go together. Kompakt app 442,
+  `vendor/kompakt/overlay` `kompakt_brightness.xml`.
+- **The brightness slider gives the dim end room.** With every number a step
+  of light, the numbers used indoors (2 to 10) sat in a fifth of the slider,
+  so a small drag skipped several. The slider in Quick Settings, the
+  brightness dialog and Settings now gives each number travel by how much it
+  changes the light: 2 to 10 take 5 to 43 % of it, and its left end is off.
+  The auto brightness curve sheet in the Kompakt app moves the same way.
+  Finer kernel steps were tried and dropped: the LED driver does not follow
+  steps under about eight PWM units. `patches/kompakt/frameworks_base/0178`,
+  Kompakt app 443.
+- **A hand near the light sensor no longer changes the light.** Auto
+  brightness acts on a change in the light only once it has lasted, but on
+  this phone that wait was never read and the light followed every shadow
+  within half a second. The wait is now 2 s both ways: a passing hand does
+  nothing, and a move to a darker or brighter room shows after about 2 s.
+  `patches/kompakt/frameworks_base/0180`, `vendor/kompakt/overlay`
+  (`kompakt_brightness.xml`).
+
+### Camera
+
+- **A new camera screen.** The viewfinder is a rounded frame set in from the
+  screen edges in the photo's shape; 16:9 video shows inside it with black
+  bars, just under the status bar, which stays. The options and the flash sit
+  in the frame's top corners, and the options open as a solid sheet inside
+  the frame, four to a row. While B&W, Film or VHS is on, a pill in the
+  frame's top says so and steps through the styles when tapped; while
+  recording it shows the time. There is no camera
+  switch: the phone has one camera, and the front one exists only so apps
+  that ask for it do not fail. B&W has the outlined film icon, Film and VHS
+  the filled one. Photo, Video and Scan are one round
+  button beside the shutter that steps through them, showing the current
+  mode's icon. The shutter is a ring with an ink disc, and the flash and
+  options icons are Material icons. The options have short labels in the
+  system font (Timer, 3s, Grid, 3x3). The brightness and zoom sliders sit
+  inside the frame, outlined in ink. Taking a photo closes an ink iris over
+  the viewfinder, which also clears ghosting, and the self-timer counts down
+  in a large ink number. A picture taken for another app is reviewed in the
+  same frame on paper, with a ring to use it and a round X to retake. The
+  torch hint and the overheating warnings are paper with an ink outline, the
+  frame's width, and the focus ring is thicker and stays inside the frame. `patches/kompakt/packages_apps_Aperture/0009`,
+  `vendor/kompakt/overlay-static/packages/apps/Aperture`.
+
+### Memory
+
+- **SpeedGuard closes the apps you left open while the phone sleeps.** What
+  MediaTek's DuraSpeed does on MuditaOS, with Android's own calls: five
+  minutes after the screen goes off, apps still open in the background are
+  closed (Close apps during sleep, on). Keep closed apps closed (off) also
+  stops them starting in the background until opened. Alarms, notifications,
+  pushes and Recents are kept, and system and Google apps are never touched.
+  Kompakt app, Settings, SpeedGuard. `vendor/kompakt/KompaktService`
+  (`BackgroundGuard.kt`).
+- **"Swap is low" means zram is nearly full.** lmkd counted free swap as free
+  memory plus inactive file cache at a 1:1 ratio, so it reported swap low with
+  most of zram empty. lz4 packs about 3:1 here, so the ratio is 3, and active
+  file cache and part of app memory count as available
+  (`ro.lmk.swap_compression_ratio=3`, `ro.lmk.relaxed_available_memory=true`).
+  `vendor/kompakt/kompakt.mk`.
+- **Settings opens at once after sitting frozen.** Telephony sends every
+  signal update to every listener; a frozen app cannot take them, so they
+  queued and ran all at once when it came back. Settings, frozen 15 minutes on
+  a charger, had 175 queued and took 5.5 s to open. A frozen app now gets only
+  the newest update of each kind, and the Internet page no longer leaves a
+  listener behind on every visit. `patches/kompakt/frameworks_base/0176`,
+  `patches/kompakt/packages_apps_Settings/0011`.
 
 ### Speed
 
@@ -68,6 +252,68 @@ the boot and vendor images from
   shutdown on its screen thread until Android reported it as not responding.
   The restart now runs in the background. `vendor/kompakt/KompaktService`
   (`KompaktActivity.kt`).
+- **The per-app e-ink modes page no longer freezes the Kompakt app.** Each
+  time the app came back to the front on that page, it read every app's name
+  and icon again on its screen thread, which took over 5 seconds when storage
+  was busy. They are now read once, in the background, and kept.
+  `vendor/kompakt/KompaktService` (`KompaktActivity.kt`).
+- **The eSIM manager no longer freezes at startup.** On every start it closed
+  40 possibly stale channels through the phone process before anything else,
+  on its screen thread; right after boot the phone process was too busy to
+  answer, and Android reported the app as not responding. The channels are
+  now closed in the background, just before the first one is opened.
+  `patches/openeuicc`.
+- **Quick Settings opens faster.** It was built from scratch on every pull
+  and thrown away on every close: a 190 to 330 ms frame for the tile grid, then
+  every tile icon's start-up animation. It now stays built while closed, as
+  Android's own single-shade Quick Settings does, so a pull only shows it.
+  `patches/kompakt/frameworks_base/0179`.
+- **The frame rate cap no longer wakes apps 60 times a second.** Below 60 fps,
+  an app still woke on every display tick to read touch and skip the frame.
+  Touch is now read as it arrives, and an app wakes only for the frames it
+  draws. By Jackson Goode. `patches/kompakt/frameworks_base/0130`.
+
+### Stability
+
+- **The Phh settings app no longer crashes when an input device disconnects
+  as it connects.** A Bluetooth keyboard or headset that dropped before the
+  app had looked at it crashed the app. `patches/kompakt/treble_app/0007`.
+- **A restored backup keeps two large Quick Settings tiles.** Restoring after
+  a reset, or clearing SystemUI's data, was taken as an upgrade from the old
+  all-large panel, and every tile became large. Both now get the default
+  pair, Internet and Bluetooth; a large set you chose is never touched.
+  `patches/kompakt/frameworks_base/0171`.
+- **MuditaOS apps you install yourself reach the Offline+ answer.** The
+  kompakt_aux service's calls were non-SDK interfaces, which Android blocks for
+  user-installed apps, so those apps still failed. Every call is now allowed
+  to them. `patches/kompakt/frameworks_base/0167`.
+
+### Settings
+
+- **The search bar is spaced as the home page's, with a visible cursor.** The
+  back arrow and the menu dots kept Android's 56 and 48 dp button widths and
+  the text sat behind 16 dp of margins, so the bar was mostly empty space, and
+  the cursor was the teal accent, a pale grey on e-ink. The arrow now sits
+  20 dp in, the text 8 dp after it, the dots 20 dp from the edge, and the
+  cursor, hint and text are ink.
+  `patches/kompakt/packages_apps_SettingsIntelligence/0001`.
+
+### Launchers
+
+- **Katapult and inkOS get their permissions once.** The two bundled
+  launchers get their runtime permissions, notification access, their
+  accessibility service, usage access, modify system settings and install
+  unknown apps once, so they work without a trip to Settings; anything you
+  turn off later stays off.
+  Kompakt AOD's notification listener is allowed the same way.
+  `vendor/kompakt/KompaktService` (`LauncherGrants.kt`).
+
+### Setup
+
+- **Setup headers fit the 4.3 inch screen.** Google's setup wizard, and the
+  PIN and fingerprint screens in Settings that use its layout, sized their
+  titles for a large phone. They are 24 sp.
+  `vendor/kompakt/KompaktGoogleSetupWizardOverlay`.
 
 ## 1.3 (2026-11-21)
 

@@ -103,7 +103,7 @@ object Prefs {
     private fun appKey(pkg: String) = "app_mode_" + pkg
 
     /** Reading apps start in Text, a mode of their own until the user picks another or the master one. */
-    val READERS = setOf("org.koreader.launcher", "org.koreader.launcher.fdroid", "org.koreader.launcher.debug",
+    val READERS = setOf("org.koreader.launcher.kompakt", "org.koreader.launcher", "org.koreader.launcher.fdroid", "org.koreader.launcher.debug",
         "com.mudita.ereader", "com.amazon.kindle")
     private const val READER_MODE = "text"
 
@@ -126,6 +126,10 @@ object Prefs {
         val explicit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(appKey(pkg), null)
         return if (explicit == null) pkg in READERS else Eink.MODES.containsKey(explicit)
     }
+
+    /** Whether the app looks other than the master mode makes it: its own mode (a reader's Text too), pattern, invert or ink. */
+    fun appChanged(c: Context, pkg: String): Boolean =
+        appModeIsOwn(c, pkg) || appPatternOwn(c, pkg) != null || AppInvert.wanted(c, pkg) || AppInk.wanted(c, pkg)
 
     fun setAppMode(c: Context, pkg: String, v: String?) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {

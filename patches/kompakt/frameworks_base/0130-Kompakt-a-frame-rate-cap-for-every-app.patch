@@ -13,41 +13,39 @@ The divisor now also comes from persist.sys.kompakt.fps_divisor, which the
 Kompakt app can set. Unset, it falls back to the debug property, so a build
 without the app behaves as stock.
 
-Input is not affected: ViewRootImpl runs a touch on the UI thread as it arrives,
-not through the Choreographer, so the cap only holds back the draw. The
-batched-motion path does divide, which samples a drag at the capped rate.
-
-The frame rate cap leaves touch at the panel rate.
-
-0130's divisor skips whole frames, input included: ViewRootImpl consumes
-batched touch in Choreographer's CALLBACK_INPUT, so at 15 fps a drag
+Touch is read as it arrives. ViewRootImpl consumes batched touch in
+Choreographer's CALLBACK_INPUT, so with only the divisor a drag at 15 fps
 reached the app 15 times a second and a quick swipe (about 120 ms) came
-through as a press, a move or two and a lift. inkOS took swipes up for
-taps.
+through as a press, a move or two and a lift: inkOS took swipes up for taps.
+Under the cap, pointer input takes ViewRootImpl's unbuffered path, the one
+View.requestUnbufferedDispatch turns on: each batch is consumed as it
+arrives, and only the drawing waits for the frame.
 
-A frame the divisor skips now still runs CALLBACK_INPUT, and only the
-drawing waits. getFrameTimeNanos() returns that vsync's time during the
-input-only pass (not the last drawn frame's, which would leave the new
-samples unconsumed), while mLastFrameTimeNanos, which the divisor counts
-from, is untouched.
+The vsyncs between frames do not wake the app. Stock asks for the next vsync
+and skips the ones that come too soon, so a capped app still woke 60 times a
+second while it animated. scheduleFrameLocked now asks half a frame before the
+first vsync that may draw, through MSG_DO_SCHEDULE_VSYNC, as a request from
+another thread does.
 ---
- core/java/android/view/Choreographer.java | 44 +++++++++++++++++------
- 1 file changed, 33 insertions(+), 11 deletions(-)
+ core/java/android/view/Choreographer.java | 17 ++++++++++++++---
+ core/java/android/view/ViewRootImpl.java  |  5 ++++-
+ 2 files changed, 18 insertions(+), 4 deletions(-)
 
 diff --git a/core/java/android/view/Choreographer.java b/core/java/android/view/Choreographer.java
-index 37782ac7f2f2..b69761fe0f57 100644
+index 37782ac..5ec1a1e 100644
 --- a/core/java/android/view/Choreographer.java
 +++ b/core/java/android/view/Choreographer.java
-@@ -213,6 +213,8 @@ public final class Choreographer {
-     private boolean mCallbacksRunning;
-     @UnsupportedAppUsage
-     private long mLastFrameTimeNanos;
-+    // Kompakt: the frame time of an input-only pass on a frame the divisor skips; 0 otherwise.
-+    private long mKompaktInputFrameTimeNanos;
+@@ -227,7 +227,8 @@ public final class Choreographer {
+     private long mLastFrameIntervalNanos;
  
-     // Keeps track of the last scheduled frame time without additional offsets
-     // added from buffer stuffing recovery. Used to compare timing of vsyncs to
-@@ -373,7 +375,9 @@ public final class Choreographer {
+     private boolean mDebugPrintNextFrameTimeDelta;
+-    private int mFPSDivisor = 1;
++    // Kompakt: package-private, so ViewRootImpl can take touch off the vsync when it is above 1.
++    int mFPSDivisor = 1;
+     private final DisplayEventReceiver.VsyncEventData mLastVsyncEventData =
+             new DisplayEventReceiver.VsyncEventData();
+     private final FrameData mFrameData = new FrameData();
+@@ -373,7 +374,9 @@ public final class Choreographer {
              mCallbackQueues[i] = new CallbackQueue();
          }
          // b/68769804: For low FPS experiments.
@@ -58,68 +56,40 @@ index 37782ac7f2f2..b69761fe0f57 100644
      }
  
      @RavenwoodReplace(blockedBy = DisplayManagerGlobal.class,
-@@ -802,7 +806,9 @@ public final class Choreographer {
-                 throw new IllegalStateException("This method must only be called as "
-                         + "part of a callback while a frame is in progress.");
-             }
--            return USE_FRAME_TIME ? mLastFrameTimeNanos : System.nanoTime();
-+            if (!USE_FRAME_TIME) return System.nanoTime();
-+            // Kompakt: an input-only pass reads the batch up to this vsync, not the last drawn frame.
-+            return mKompaktInputFrameTimeNanos != 0 ? mKompaktInputFrameTimeNanos : mLastFrameTimeNanos;
-         }
-     }
+@@ -880,7 +883,15 @@ public final class Choreographer {
+                 // If running on the Looper thread, then schedule the vsync immediately,
+                 // otherwise post a message to schedule the vsync from the UI thread
+                 // as soon as possible.
+-                if (isRunningOnLooperThreadLocked()) {
++                // Kompakt: under the frame rate cap, ask for the vsync half a frame before the
++                // first one that may draw, so the ones in between do not wake the app.
++                final long due = (mLastFrameTimeNanos + mFrameIntervalNanos * mFPSDivisor
++                        - mFrameIntervalNanos / 2) / TimeUtils.NANOS_PER_MS;
++                if (mFPSDivisor > 1 && due > now) {
++                    Message msg = mHandler.obtainMessage(MSG_DO_SCHEDULE_VSYNC);
++                    msg.setAsynchronous(true);
++                    mHandler.sendMessageAtTime(msg, due);
++                } else if (isRunningOnLooperThreadLocked()) {
+                     scheduleVsyncLocked();
+                 } else {
+                     Message msg = mHandler.obtainMessage(MSG_DO_SCHEDULE_VSYNC);
+diff --git a/core/java/android/view/ViewRootImpl.java b/core/java/android/view/ViewRootImpl.java
+index fa1c190..bc2b699 100644
+--- a/core/java/android/view/ViewRootImpl.java
++++ b/core/java/android/view/ViewRootImpl.java
+@@ -10827,8 +10827,11 @@ public final class ViewRootImpl implements ViewParent,
  
-@@ -1051,6 +1057,7 @@ public final class Choreographer {
-             }
-         }
- 
-+        boolean kompaktInputOnly = false;
-         try {
-             FrameTimeline timeline = mFrameData.update(offsetFrameTimeNanos, vsyncEventData);
-             if (Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)) {
-@@ -1130,18 +1137,33 @@ public final class Choreographer {
-                             mBufferStuffingState.numberWaitsForNextVsync++;
-                         }
-                         scheduleVsyncLocked();
--                        return;
-+                        // Kompakt: the divisor holds back drawing only; touch is read at the panel's rate.
-+                        mKompaktInputFrameTimeNanos = frameTimeNanos;
-+                        kompaktInputOnly = true;
-                     }
-                 }
- 
--                mFrameInfo.setVsync(intendedFrameTimeNanos, frameTimeNanos,
--                        vsyncEventData.preferredFrameTimeline().vsyncId,
--                        vsyncEventData.preferredFrameTimeline().deadline, startNanos,
--                        vsyncEventData.frameInterval);
--                mFrameScheduled = false;
--                mLastFrameTimeNanos = frameTimeNanos;
--                mLastFrameIntervalNanos = frameIntervalNanos;
--                mLastVsyncEventData.copyFrom(vsyncEventData);
-+                if (!kompaktInputOnly) {
-+                    mFrameInfo.setVsync(intendedFrameTimeNanos, frameTimeNanos,
-+                            vsyncEventData.preferredFrameTimeline().vsyncId,
-+                            vsyncEventData.preferredFrameTimeline().deadline, startNanos,
-+                            vsyncEventData.frameInterval);
-+                    mFrameScheduled = false;
-+                    mLastFrameTimeNanos = frameTimeNanos;
-+                    mLastFrameIntervalNanos = frameIntervalNanos;
-+                    mLastVsyncEventData.copyFrom(vsyncEventData);
-+                }
-+            }
-+
-+            if (kompaktInputOnly) {
-+                try {
-+                    doCallbacks(Choreographer.CALLBACK_INPUT, frameIntervalNanos);
-+                } finally {
-+                    synchronized (mLock) {
-+                        mKompaktInputFrameTimeNanos = 0;
-+                    }
-+                }
-+                return;
-             }
- 
-             if (resynced && Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)) {
+         @Override
+         public void onBatchedInputEventPending(int source) {
++            // Kompakt: under the frame rate cap, touch is read as it arrives, not on the vsync.
+             final boolean unbuffered = mUnbufferedInputDispatch
+-                    || (source & mUnbufferedInputSource) != SOURCE_CLASS_NONE;
++                    || (source & mUnbufferedInputSource) != SOURCE_CLASS_NONE
++                    || ((source & InputDevice.SOURCE_CLASS_POINTER) != 0
++                            && mChoreographer.mFPSDivisor > 1);
+             if (unbuffered) {
+                 if (mConsumeBatchedInputScheduled) {
+                     unscheduleConsumeBatchedInput();
 -- 
 2.43.0
 

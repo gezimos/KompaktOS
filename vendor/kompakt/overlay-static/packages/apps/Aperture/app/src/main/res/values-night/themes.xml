@@ -6,6 +6,9 @@
         <item name="android:windowBackground">@color/gray_10</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="elevationOverlayEnabled">false</item>
+        <item name="snackbarStyle">@style/Kompakt.Snackbar</item>
+        <item name="snackbarTextViewStyle">@style/Kompakt.Snackbar.Text</item>
+        <item name="snackbarButtonStyle">@style/Kompakt.Snackbar.Button</item>
         <item name="enableEdgeToEdge">true</item>
     </style>
 </resources>

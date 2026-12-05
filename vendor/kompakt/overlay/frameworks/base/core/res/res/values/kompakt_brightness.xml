@@ -15,18 +15,22 @@
     </integer-array>
 
     <!-- One more value than levels: at 0 and 1 lux the dark row, then each row's number at the top of
-         its band, then off (1), as Android's brightness numbers. Kernel patch 0041 maps a number to the
-         front light's PWM by a square law (510 * (n / 255)^2 of 1023): 31, 40, 48 and 18 are 2, 3, 4 and
-         1 percent of full light. -->
+         its band, then off (1), as Android's brightness numbers. Kernel patch 0060 makes the light a
+         straight line, (n - 1) * 8 of the PWM's 4096: 5, 7, 10 and 2 are duties 32, 48, 72 and 8, the
+         light 31, 40, 48 and 18 gave under kernel 0041's square law. -->
     <integer-array name="config_autoBrightnessLcdBacklightValues">
-        <item>31</item>
-        <item>31</item>
-        <item>40</item>
-        <item>48</item>
-        <item>40</item>
-        <item>18</item>
+        <item>5</item>
+        <item>5</item>
+        <item>7</item>
+        <item>10</item>
+        <item>7</item>
+        <item>2</item>
         <item>1</item>
     </integer-array>
+
+    <!-- Kompakt: the brightness a fresh phone starts at, in manual mode. The framework's 102 was a
+         sixteenth of full light under the square law; on kernel 0060's straight line the same light is 42. -->
+    <integer name="config_screenBrightnessSettingDefault">42</integer>
 
     <!-- Kompakt: the ramp rates stay the framework's (slow 60, fast 180, on the HLG scale, so the dim end
          is the slow end): a change of row is a quarter of a second, lamp light to off about three. The ramp
@@ -42,6 +46,13 @@
     <integer-array name="config_screenDarkeningThresholds">
         <item>0</item>
     </integer-array>
+
+    <!-- Kompakt: a change of light must last 2 s before the front light follows it, so a hand
+         passing over the sensor does nothing. No longer than 0146's 2 s long horizon: the ambient
+         buffer only reaches back that far, so a longer wait never ends (the stock 4 s and 8 s
+         froze auto brightness in build 497). frameworks_base 0180 makes these read at all. -->
+    <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>
+    <integer name="config_autoBrightnessDarkeningLightDebounce">2000</integer>
 
     <!-- Kompakt: stock. The sensor reports only when the light changes, so a kept lux stays until it does. -->
     <bool name="config_autoBrightnessResetAmbientLuxAfterWarmUp">true</bool>

@@ -1,3 +1,41 @@
+diff --git a/app-common/src/main/java/im/angry/openeuicc/core/DefaultEuiccChannelManager.kt b/app-common/src/main/java/im/angry/openeuicc/core/DefaultEuiccChannelManager.kt
+index 84c1d9b..7c7637b 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/core/DefaultEuiccChannelManager.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/core/DefaultEuiccChannelManager.kt
+@@ -36,6 +36,9 @@ open class DefaultEuiccChannelManager(
+ 
+     private val lock = Mutex()
+ 
++    // Kompakt: whether the channels a killed process left open have been closed (once per process)
++    private var staleChannelsClosed = false
++
+     protected val tm by lazy {
+         appContainer.telephonyManager
+     }
+@@ -147,6 +150,13 @@ open class DefaultEuiccChannelManager(
+                 return null
+             }
+ 
++            // Kompakt: channels a killed process left open are closed here, once, before the first open:
++            // doing it in Application.onCreate blocked startup on 40 binder calls while the radio came up.
++            if (!staleChannelsClosed) {
++                staleChannelsClosed = true
++                closeAllStaleChannels()
++            }
++
+             // This function is not responsible for managing USB channels (see the initial check)
+             val channels =
+                 tryOpenChannelWithKnownAids { isdrAid, seId ->
+@@ -407,6 +417,9 @@ open class DefaultEuiccChannelManager(
+             return@withContext Pair(null, false)
+         }
+ 
++    /** Kompakt: close channels a killed process left open; the privileged build does this through TelephonyManager. */
++    protected open fun closeAllStaleChannels() {}
++
+     override fun invalidate() {
+         for (channel in channelCache) {
+             channel.close()
 diff --git a/app-common/src/main/java/im/angry/openeuicc/service/EuiccChannelManagerService.kt b/app-common/src/main/java/im/angry/openeuicc/service/EuiccChannelManagerService.kt
 index bce9efc..3511261 100644
 --- a/app-common/src/main/java/im/angry/openeuicc/service/EuiccChannelManagerService.kt
@@ -164,3 +202,39 @@ index 0000000..6dc6674
 +        <item name="cornerSize">16dp</item>
 +    </style>
 +</resources>
+diff --git a/app/src/main/java/im/angry/openeuicc/PrivilegedOpenEuiccApplication.kt b/app/src/main/java/im/angry/openeuicc/PrivilegedOpenEuiccApplication.kt
+index 67acb37..0662ddd 100644
+--- a/app/src/main/java/im/angry/openeuicc/PrivilegedOpenEuiccApplication.kt
++++ b/app/src/main/java/im/angry/openeuicc/PrivilegedOpenEuiccApplication.kt
+@@ -1,6 +1,5 @@
+ package im.angry.openeuicc
+ 
+-import im.angry.openeuicc.core.PrivilegedEuiccChannelManager
+ import im.angry.openeuicc.di.AppContainer
+ import im.angry.openeuicc.di.PrivilegedAppContainer
+ 
+@@ -8,10 +7,4 @@ class PrivilegedOpenEuiccApplication : OpenEuiccApplication() {
+     override val appContainer: AppContainer by lazy {
+         PrivilegedAppContainer(this)
+     }
+-
+-    override fun onCreate() {
+-        super.onCreate()
+-
+-        (appContainer.euiccChannelManager as PrivilegedEuiccChannelManager).closeAllStaleChannels()
+-    }
+ }
+diff --git a/app/src/main/java/im/angry/openeuicc/core/PrivilegedEuiccChannelManager.kt b/app/src/main/java/im/angry/openeuicc/core/PrivilegedEuiccChannelManager.kt
+index eb9defb..df0d301 100644
+--- a/app/src/main/java/im/angry/openeuicc/core/PrivilegedEuiccChannelManager.kt
++++ b/app/src/main/java/im/angry/openeuicc/core/PrivilegedEuiccChannelManager.kt
+@@ -12,7 +12,8 @@ class PrivilegedEuiccChannelManager(appContainer: AppContainer, context: Context
+     // Clean up channels left open in TelephonyManager
+     // due to a (potentially) forced restart
+     // This should be called every time the application is restarted
+-    fun closeAllStaleChannels() {
++    // Kompakt: called once by DefaultEuiccChannelManager before the first channel open, off the main thread
++    override fun closeAllStaleChannels() {
+         for (card in tm.uiccCardsInfoCompat) {
+             // As a further option, support of logical channels is expanded up to 19 supplementary logical channels as defined by the latest version of [ISO 7816-4].
+             //

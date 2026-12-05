@@ -179,7 +179,7 @@ object SleepImage {
      */
     fun setApp(c: Context, pkg: String?) {
         val changed = pkg != app(c)
-        if (changed) File(dir(c), APP_FRAME).delete()
+        if (changed) forgetAppFrame(c)
         prefs(c).edit().putString(KEY_APP, pkg).apply()
         refreshNow(c, "sleep app ${pkg ?: "removed"}", force = true)
         // The new sleep app sends its picture now, not at its next unlock.
@@ -346,7 +346,9 @@ object SleepImage {
 
     /** The picture for now: the sleep app's with its Dynamic on, else Static, else the phone's own. */
     private fun frameFor(c: Context): ByteArray? {
-        val names = if (dynamic && !androidKind(c)) arrayOf(APP_FRAME, FRAME) else arrayOf(FRAME)
+        val app = dynamic && !androidKind(c)
+        if (app) unsavedAppFrame?.let { return it }
+        val names = if (app) arrayOf(APP_FRAME, FRAME) else arrayOf(FRAME)
         val f = names.map { File(dir(c), it) }.firstOrNull { it.length() == BYTES.toLong() }
         return f?.readBytes() ?: read(STOCK_NODE)
     }
@@ -414,8 +416,26 @@ object SleepImage {
     fun readerApps(c: Context): List<String> {
         val stored = Settings.Secure.getString(c.contentResolver, KEY_READER_APPS)
             ?: return Prefs.READERS.filter { c.packageManager.getLaunchIntentForPackage(it) != null }
-        return stored.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val list = stored.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // The Kompakt build of KOReader has its own package since kompakt8: a list that named KOReader
+        // gets it too, once, so E-reader mode carries over. Once, so it can still be unticked.
+        val cr = c.contentResolver
+        if (KOREADER in list && KOREADER_KOMPAKT !in list &&
+            Settings.Secure.getInt(cr, KEY_KOREADER_MOVED, 0) == 0 &&
+            c.packageManager.getLaunchIntentForPackage(KOREADER_KOMPAKT) != null) {
+            val moved = list + KOREADER_KOMPAKT
+            setReaderApps(c, moved)
+            Settings.Secure.putInt(cr, KEY_KOREADER_MOVED, 1)
+            Log.i(Sysfs.TAG, "reading apps: $KOREADER_KOMPAKT added beside $KOREADER")
+            return moved
+        }
+        return list
     }
+
+    private const val KOREADER = "org.koreader.launcher"
+    private const val KOREADER_KOMPAKT = "org.koreader.launcher.kompakt"
+    /** Set once the Kompakt build of KOReader was added to a list that named KOReader. */
+    private const val KEY_KOREADER_MOVED = "kompakt_reader_koreader_moved"
 
     /** Blocking. */
     fun setReaderApps(c: Context, apps: List<String>) {
@@ -740,12 +760,53 @@ object SleepImage {
         true
     }
 
-    /** SleepScreenProvider: the sleep app's picture, painted at once if the phone sleeps on Dynamic. Blocking. */
-    fun setFromApp(c: Context, file: File): Boolean {
-        val src = decode(file, "the app's picture") ?: return false
+    /** The sleep app's last picture as sent; the same again is not painted again. */
+    @Volatile
+    private var lastAppBytes: ByteArray? = null
+
+    /** The newest app frame, not yet on disk: saved once the app pauses, so a burst writes once. */
+    @Volatile
+    private var unsavedAppFrame: ByteArray? = null
+    private val saveLock = Any()
+    private const val SAVE_DELAY_MS = 5_000L
+    private val saveAppFrame = Runnable { appContext?.let { flushAppFrame(it) } }
+    @Volatile
+    private var appContext: Context? = null
+
+    private fun flushAppFrame(c: Context) = synchronized(saveLock) {
+        val frame = unsavedAppFrame ?: return
+        unsavedAppFrame = null
+        save(File(dir(c), APP_FRAME)) { it.write(frame) }
+    }
+
+    /** The app's picture is gone (cleared, or another sleep app): nothing saved later brings it back. */
+    private fun forgetAppFrame(c: Context) = synchronized(saveLock) {
+        stateThread.removeCallbacks(saveAppFrame)
+        unsavedAppFrame = null
+        lastAppBytes = null
+        File(dir(c), APP_FRAME).delete()
+    }
+
+    /**
+     * SleepScreenProvider: the sleep app's picture, painted at once if the phone sleeps on Dynamic.
+     * The same picture as the last is skipped. Blocking.
+     */
+    fun setFromApp(c: Context, bytes: ByteArray): Boolean {
+        if (bytes.contentEquals(lastAppBytes)) {
+            Log.i(Sysfs.TAG, "sleep: same picture as the last, not painted again")
+            return true
+        }
+        val src = decode(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)), "the app's picture")
+            ?: return false
         val frame = render(src)
         src.recycle()
-        save(File(dir(c), APP_FRAME)) { it.write(frame) }
+        lastAppBytes = bytes
+        synchronized(saveLock) {
+            appContext = c.applicationContext
+            unsavedAppFrame = frame
+            stateThread.removeCallbacks(saveAppFrame)
+            stateThread.postDelayed(saveAppFrame, SAVE_DELAY_MS)
+        }
         synchronized(stateLock) {
             // Static now (it changed while the picture was on its way): kept for Dynamic's return.
             if (!dynamic || androidKind(c)) {
@@ -788,13 +849,22 @@ object SleepImage {
 
     /** The sleep app's own last picture, upright; what a sleep app other than Kompakt Sleep may read back. */
     fun appPicture(c: Context): Bitmap? =
-        File(dir(c), APP_FRAME).takeIf { it.length() == BYTES.toLong() }?.readBytes()?.let { upright(it) }
+        (synchronized(saveLock) { unsavedAppFrame }
+            ?: File(dir(c), APP_FRAME).takeIf { it.length() == BYTES.toLong() }?.readBytes())?.let { upright(it) }
 
-    private fun decode(file: File, what: String): Bitmap? = try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
+    private fun decode(file: File, what: String): Bitmap? = decode(ImageDecoder.createSource(file), what)
+
+    /** Larger than this is refused before decoding: a small file can claim a huge picture. */
+    private const val MAX_PIXELS = 100_000_000L
+
+    private fun decode(source: ImageDecoder.Source, what: String): Bitmap? = try {
+        ImageDecoder.decodeBitmap(source) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            // Twice the panel is plenty; the app is asked for 480 x 800.
-            val sample = minOf(info.size.width / (W * 2), info.size.height / (H * 2))
+            val w = info.size.width
+            val h = info.size.height
+            if (w.toLong() * h > MAX_PIXELS) throw IllegalArgumentException("${w}x$h")
+            // Twice the panel is plenty: the larger ratio, so neither side decodes huge.
+            val sample = maxOf(w / (W * 2), h / (H * 2))
             if (sample > 1) d.setTargetSampleSize(sample)
         }
     } catch (t: Throwable) {
@@ -804,7 +874,7 @@ object SleepImage {
 
     /** SleepScreenProvider: the sleep app has nothing to show; Static shows in its place. Blocking. */
     fun clearFromApp(c: Context) {
-        File(dir(c), APP_FRAME).delete()
+        forgetAppFrame(c)
         refreshNow(c, "app picture cleared", force = true)
     }
 

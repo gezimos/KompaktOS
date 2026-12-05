@@ -1,0 +1,29 @@
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:39:09 +0200
+Subject: [PATCH] Kompakt: the camera's versionCode rises above the platform's
+
+An app with no versionCode of its own is built with the platform's, 36
+on Android 16. A camera installed as an update for testing carries the
+same number, and the system's copy never replaces it. The camera's
+versionCode is 37, and it rises with every change to the camera.
+---
+ app/Android.bp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/app/Android.bp b/app/Android.bp
+--- a/app/Android.bp
++++ b/app/Android.bp
+@@ -21,6 +21,10 @@
+     sdk_version: "36",
+     product_specific: true,
+ 
++    // Kompakt: an app without a versionCode gets the platform's (36), so a copy installed as
++    // an update was never replaced by the system's; raise this whenever the camera changes.
++    aaptflags: ["--version-code", "37"],
++
+     overrides: ["Camera2"],
+ 
+     use_embedded_native_libs: true,
+-- 
+2.43.0
+

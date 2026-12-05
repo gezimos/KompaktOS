@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 17:00:00 +0200
+Subject: [PATCH] Kompakt: auto brightness waits before it follows the light
+ sensor
+
+A hand moved near the top of the screen changed the front light within
+half a second, and moving it away changed it back. Auto brightness waits
+for a lux change to hold before acting on it (config.xml: 4 s to brighten,
+8 s to darken), but this phone has no display config file, and the
+config.xml fallback (initFromConfigXml) loads the curve and the thresholds
+and never the debounce. It stayed at -1 (dumpsys display:
+mBrighteningLightDebounceConfig=-1, mDarkeningLightDebounceConfig=-1), so
+a change applied at once.
+
+The fallback now loads the four debounce values from config.xml, the way
+the display config path does when the file leaves them out; idle takes the
+same. vendor/kompakt's overlay sets both to 2 s: 0146's long horizon is
+2 s, the ambient buffer reaches back no further, and a longer debounce
+never ends (build 497 had the stock 4 s and 8 s, and auto brightness only
+moved at screen on). A shadow shorter than 2 s now does nothing.
+---
+ .../core/java/com/android/server/display/DisplayDeviceConfig.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/core/java/com/android/server/display/DisplayDeviceConfig.java b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+index 88b3c04..1b0d99d 100644
+--- a/services/core/java/com/android/server/display/DisplayDeviceConfig.java
++++ b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+@@ -2830,6 +2830,12 @@ public class DisplayDeviceConfig {
+     }
+ 
+     private void loadAutoBrightnessConfigsFromConfigXml() {
++        // Kompakt: without a display config file the debounce was never read and stayed -1, so a
++        // hand over the light sensor changed the light at once. Kompakt's overlay sets both to 2 s.
++        loadAutoBrightnessBrighteningLightDebounce(null);
++        loadAutoBrightnessDarkeningLightDebounce(null);
++        loadAutoBrightnessBrighteningLightDebounceIdle(null);
++        loadAutoBrightnessDarkeningLightDebounceIdle(null);
+         mDisplayBrightnessMapping = new DisplayBrightnessMappingConfig(mContext, mFlags,
+                 /* autoBrightnessConfig= */ null, getBacklightToBrightnessSpline());
+     }
+-- 
+2.43.0
+

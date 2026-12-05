@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kompakt e ink: give the shutter a black ring instead of a white one. -->
+<!-- Kompakt e ink: the shutter is an ink ring with an ink disc inside and paper between them. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="72dp"
     android:height="72dp"
@@ -10,7 +10,7 @@
             android:fillColor="@color/gray_10"
             android:fillType="evenOdd"
             android:pathData="M70 36C70 54.7777 54.7777 70 36 70C17.2223 70 2 54.7777 2 36C2 17.2223 17.2223 2 36 2C54.7777 2 70 17.2223 70 36Z"
-            android:strokeWidth="4"
+            android:strokeWidth="2"
             android:strokeColor="@color/gray_60" />
     </group>
     <group
@@ -33,8 +33,16 @@
         android:scaleY="1.0">
         <path
             android:name="capture_src"
-            android:fillColor="@color/gray_10"
+            android:fillColor="@color/gray_60"
             android:fillType="evenOdd"
             android:pathData="M68 36C68 53.6731 53.6731 68 36 68C18.3269 68 4 53.6731 4 36C4 18.3269 18.3269 4 36 4C53.6731 4 68 18.3269 68 36Z" />
+    </group>
+    <!-- Kompakt: paper between the ring and the disc, over whatever the disc is doing. -->
+    <group android:name="gap">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M66.5 36C66.5 52.8447 52.8447 66.5 36 66.5C19.1553 66.5 5.5 52.8447 5.5 36C5.5 19.1553 19.1553 5.5 36 5.5C52.8447 5.5 66.5 19.1553 66.5 36Z"
+            android:strokeWidth="5"
+            android:strokeColor="@color/gray_10" />
     </group>
 </vector>

@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:10:00 +0200
+Subject: [PATCH] Kompakt: the search bar is spaced as the Settings home bar,
+ in ink
+
+The search page's bar left 40dp of air around the back arrow, 32dp between
+the arrow and the text and about 42dp right of the overflow dots, and the
+text cursor was the teal accent, a pale dither on e-ink.
+
+The arrow and the overflow button kept the framework's minimum widths (56dp
+and 48dp) and padding, which an app cannot restyle: Toolbar's
+navigationButtonStyle is private. SearchView's private layout added 8dp
+margins on each side of the text and 8dp of padding in it.
+
+After the toolbar is set up, both buttons are trimmed to their icons, the
+text frame keeps one 8dp gap after the arrow and the text loses its padding,
+so with the overlay's 20dp toolbar edges the bar is spaced as the Settings
+homepage bar: icon 20dp in, text 8dp after it. The overflow button is
+created with the menu, after this, so each toolbar layout trims what is new.
+The cursor is a 2dp bar in the bar's ink, and the hint and text are ink.
+---
+diff --git a/src/com/android/settings/intelligence/search/SearchFragment.java b/src/com/android/settings/intelligence/search/SearchFragment.java
+--- a/src/com/android/settings/intelligence/search/SearchFragment.java
++++ b/src/com/android/settings/intelligence/search/SearchFragment.java
+@@ -22,6 +22,7 @@
+ 
+ import android.app.Activity;
+ import android.content.Context;
++import android.graphics.drawable.GradientDrawable;
+ import android.os.Bundle;
+ import androidx.annotation.VisibleForTesting;
+ import androidx.core.graphics.Insets;
+@@ -41,6 +42,9 @@
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.inputmethod.InputMethodManager;
++import android.widget.ActionMenuView;
++import android.widget.EditText;
++import android.widget.ImageButton;
+ import android.widget.LinearLayout;
+ import android.widget.SearchView;
+ import android.widget.Toolbar;
+@@ -170,10 +174,63 @@
+         mSearchView.setQuery(mQuery, false /* submitQuery */);
+         mSearchView.setOnQueryTextListener(this);
+         mSearchView.requestFocus();
++        kompaktTighten(toolbar);
+ 
+         return view;
+     }
+ 
++    /**
++     * Kompakt: the search bar spaced as the Settings homepage bar (20dp edges, 8dp from the icon to
++     * the text) and in ink. The arrow and the overflow button kept the framework's 56dp and 48dp
++     * minimum widths, which an app cannot restyle (navigationButtonStyle is private), SearchView's
++     * private layout put 8dp margins and 8dp of padding around the text, and the cursor was the
++     * teal accent.
++     */
++    private void kompaktTighten(Toolbar toolbar) {
++        final Context context = toolbar.getContext();
++        final float density = context.getResources().getDisplayMetrics().density;
++        final int ink = context.getColor(R.color.kompakt_search_bar_ink);
++        final int textId = context.getResources().getIdentifier("search_src_text", "id", "android");
++        final View textView = textId != 0 ? mSearchView.findViewById(textId) : null;
++        if (textView instanceof EditText) {
++            final EditText text = (EditText) textView;
++            text.setPaddingRelative(0, text.getPaddingTop(), 0, text.getPaddingBottom());
++            final GradientDrawable cursor = new GradientDrawable();
++            cursor.setColor(ink);
++            cursor.setSize(Math.round(2 * density), 0);
++            text.setTextCursorDrawable(cursor);
++            text.setTextColor(ink);
++            text.setHintTextColor(ink);
++        }
++        final int frameId = context.getResources().getIdentifier("search_edit_frame", "id", "android");
++        final View frame = frameId != 0 ? mSearchView.findViewById(frameId) : null;
++        if (frame != null && frame.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
++            final ViewGroup.MarginLayoutParams lp =
++                    (ViewGroup.MarginLayoutParams) frame.getLayoutParams();
++            lp.setMarginStart(Math.round(8 * density));
++            lp.setMarginEnd(0);
++            frame.setLayoutParams(lp);
++        }
++        // The overflow button is made when the menu is, after this; each layout trims what is new.
++        toolbar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
++                kompaktIconsOnly(toolbar));
++        kompaktIconsOnly(toolbar);
++    }
++
++    /** Kompakt: the toolbar's arrow and overflow buttons as wide as their icons. */
++    private static void kompaktIconsOnly(ViewGroup group) {
++        for (int i = 0; i < group.getChildCount(); i++) {
++            final View child = group.getChildAt(i);
++            if (child instanceof ActionMenuView) {
++                kompaktIconsOnly((ViewGroup) child);
++            } else if (child instanceof ImageButton && (child.getMinimumWidth() != 0
++                    || child.getPaddingStart() != 0 || child.getPaddingEnd() != 0)) {
++                child.setMinimumWidth(0);
++                child.setPaddingRelative(0, child.getPaddingTop(), 0, child.getPaddingBottom());
++            }
++        }
++    }
++
+     @Override
+     public void onStart() {
+         super.onStart();
+-- 
+2.56.0
+

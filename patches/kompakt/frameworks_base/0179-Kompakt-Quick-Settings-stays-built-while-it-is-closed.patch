@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:40:00 +0200
+Subject: [PATCH] Kompakt: Quick Settings stays built while it is closed
+
+The Quick Settings shade (the dual shade's overlay) was composed on every
+open and disposed on every close. A trace of six opens on this phone
+(system 493): each open was four frames, about 50, 250, 75 and 40 ms; the
+second, 190 to 334 ms, built the panel (layout alone 110 ms), and the
+following two ran the tile icons' start-up animations, which only play when
+a tile is first composed. The finger's movement cost nothing once the panel
+was open (1-pixel swipe distance, no mechanics).
+
+The overlay now uses the scene library's alwaysCompose, as the single-shade
+QuickSettingsScene does upstream: closed, it stays composed and measured but
+is not placed or drawn, and its lifecycle is held at CREATED, so its
+lifecycle-aware effects and collectors stop. An open only places and draws
+it, and the icons are not created again.
+---
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+@@ -137,7 +137,9 @@
+ 
+     override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+ 
+-    override val alwaysCompose: Boolean = false
++    // Kompakt: kept composed while closed, as the single-shade QuickSettingsScene is. Built on every
++    // open, the panel cost a 190 to 330 ms frame on this phone; kept, an open only places and draws it.
++    override val alwaysCompose: Boolean = true
+ 
+     override suspend fun activate(): Nothing {
+         actionsViewModel.activate()
+-- 
+2.56.0
+

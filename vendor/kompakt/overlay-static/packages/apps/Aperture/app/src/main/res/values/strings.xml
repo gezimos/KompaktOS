@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: short option labels; the icon names the option, so the label is its value, or the name when off. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="timer_off">Timer</string>
+    <string name="timer_3">3s</string>
+    <string name="timer_10">10s</string>
+
+    <string name="video_framerate_auto">Auto fps</string>
+    <string name="video_framerate_value"><xliff:g example="60" id="fps">%d</xliff:g> fps</string>
+
+    <string name="effect_none">Effect</string>
+    <string name="effect_bokeh" translatable="false">Bokeh</string>
+    <string name="effect_night">Night</string>
+    <string name="effect_face_retouch">Face retouch</string>
+    <string name="effect_auto">Auto</string>
+
+    <string name="grid_off">Grid</string>
+    <string name="grid_on_3">3x3</string>
+    <string name="grid_on_4">4x4</string>
+    <string name="grid_on_goldenratio">φ</string>
+
+    <string name="mic_off">Off</string>
+    <string name="mic_on">On</string>
+
+    <string name="settings">Settings</string>
+</resources>

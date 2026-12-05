@@ -22,6 +22,7 @@ declare -A PROJECT=(
   [frameworks_opt_telephony]=frameworks/opt/telephony
   [packages_apps_Launcher3]=packages/apps/Launcher3
   [packages_apps_Settings]=packages/apps/Settings
+  [packages_apps_SettingsIntelligence]=packages/apps/SettingsIntelligence
   [packages_apps_Dialer]=packages/apps/Dialer
   [packages_apps_Contacts]=packages/apps/Contacts
   [packages_apps_DeskClock]=packages/apps/DeskClock

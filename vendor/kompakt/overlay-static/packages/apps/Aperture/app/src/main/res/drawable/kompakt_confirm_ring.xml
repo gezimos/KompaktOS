@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the ring that hands a picture to the app that asked for it, as heavy as the shutter's. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/gray_10" />
+    <stroke
+        android:width="3dp"
+        android:color="@color/gray_60" />
+</shape>

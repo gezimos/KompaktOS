@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.text.TextRunShaper
@@ -45,19 +44,14 @@ object Aod2Screen : SleepScreen {
     private const val KEY_CALENDAR = "aod2_calendar"
     private const val KEY_NOTIFICATIONS = "aod2_notifications"
     // SystemUI's clock face (DefaultClockProvider): its family, at the axes the lock screen and
-    // Android's AOD draw; sizes are its 150 dp and 86 dp at 213 dpi.
-    // The large one is a grid (FlexClockViewGroup): the hour's digits over the minute's, 8 dp apart.
+    // Android's AOD draw; the size is its small clock's 86 dp at 213 dpi.
     private const val CLOCK_FAMILY = "google-sans-flex-clock"
     /** The face's axes before Wallpaper & style saves one (FlexClockController.FONT_AXES). */
     private val DEFAULT_AXES = linkedMapOf("wght" to 500f, "wdth" to 100f, "ROND" to 0f, "slnt" to 0f)
     /** The deprecated Flex clock's own starting axes (LEGACY_FLEX_SETTINGS). */
     private val LEGACY_FLEX_AXES = linkedMapOf("wght" to 600f, "wdth" to 100f, "ROND" to 0f, "slnt" to 0f)
     private const val LEGACY_FLEX_ID = "DIGITAL_CLOCK_FLEX"
-    /** Clock size "Small" in Wallpaper & style (lockscreen_use_double_line_clock 0): never large. */
-    private const val CLOCK_SIZE_SMALL = 0
-    private const val CLOCK_LARGE = 200f
     private const val CLOCK_SMALL = 112f
-    private const val CLOCK_ROW_GAP = 11f
     // Where Android AOD and the lock screen put the clock: its digits start 95 px down.
     private const val TOP = 69f
     /** The bar beside an event, in place of an icon. */
@@ -125,37 +119,21 @@ object Aod2Screen : SleepScreen {
 
         val shown = if (show(c, KEY_NOTIFICATIONS)) Notifications.top(c, NOTIFICATIONS) else emptyList()
 
-        // The clock as the lock screen draws it, from the same settings: the face's axes, and its
-        // size, Dynamic (large without notifications, small with them) or Small.
-        val state = SleepScreenApi.state(c)
-        val large = shown.isEmpty() && state.clockSize != CLOCK_SIZE_SMALL
-        val axes = clockAxes(state.clockFace)
-        val clockPaint = paint(if (large) CLOCK_LARGE else CLOCK_SMALL, false).apply {
+        // The lock screen's small clock, in its face's axes; always small.
+        val axes = clockAxes(SleepScreenApi.state(c).clockFace)
+        val clockPaint = paint(CLOCK_SMALL, false).apply {
             typeface = clockTypeface(axes.getValue("wght"))
             fontVariationSettings = axes.entries.joinToString(", ") { "'${it.key}' ${it.value.toInt()}" }
-            // The small clock's digits are proportional (DigitalClockTextView), the large one's are not.
-            if (!large) fontFeatureSettings = "pnum"
+            // Proportional digits, as DigitalClockTextView draws them.
+            fontFeatureSettings = "pnum"
         }
         val date = Date(now)
         val h24 = DateFormat.is24HourFormat(c)
         // Without the clock the date takes its place at the top.
         var y = TOP - 8f
-        if (show(c, KEY_CLOCK)) y = TOP - clockPaint.fontMetrics.ascent
-        if (show(c, KEY_CLOCK)) y = if (large) {
-            // Two digits a row, each centred in a cell as wide as the widest digit.
-            val digits = DateFormat.format(if (h24) "HHmm" else "hhmm", date).toString()
-            val cell = "0123456789".maxOf { clockPaint.measureText(it.toString()) }
-            val bounds = Rect().also { clockPaint.getTextBounds("0123456789", 0, 10, it) }
-            val left = MARGIN
-            val second = y + CLOCK_ROW_GAP - bounds.top
-            digits.forEachIndexed { i, d ->
-                val x = left + (i % 2) * cell + (cell - clockPaint.measureText(d.toString())) / 2f
-                canvas.drawText(d.toString(), x, if (i < 2) y else second, clockPaint)
-            }
-            second + clockPaint.fontMetrics.descent
-        } else {
+        if (show(c, KEY_CLOCK)) {
             val clock = DateFormat.format(if (h24) "H:mm" else "h:mm", date).toString()
-            block(listOf(clock to clockPaint), y, 0f)
+            y = block(listOf(clock to clockPaint), TOP - clockPaint.fontMetrics.ascent, 0f)
         }
         val datePaint = paint(30f, false)
         y = block(listOf(DateFormat.format("EEEE, d MMMM", date).toString() to datePaint), y + 8f - datePaint.fontMetrics.ascent, 0f)

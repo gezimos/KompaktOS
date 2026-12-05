@@ -15,13 +15,19 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.WorkSource
 import android.provider.Settings
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Kompakt: the sleep screen API, content://com.kompakt.sleepscreen/image. While the AOD switch has
@@ -32,6 +38,12 @@ class SleepScreenProvider : ContentProvider() {
     companion object {
         const val TAG = "KompaktSleep"
         private const val MAX_BYTES = 20L * 1024 * 1024
+        /** A 480 x 800 picture is well under this. */
+        private const val MAX_APP_BYTES = 4 * 1024 * 1024
+        /** Pictures on their way from the sleep app at once; more are refused. */
+        private const val MAX_STREAMS = 2
+        /** A picture that stops coming for this long is dropped. */
+        private const val STALL_MS = 10_000
         private const val WAKE_MS = 10_000L
         /** Calls only the built-in Kompakt Sleep may make. */
         private val PICKER = setOf("getApps", "setApp", "getReaderApps", "setReaderApps",
@@ -81,15 +93,137 @@ class SleepScreenProvider : ContentProvider() {
         if (uri.lastPathSegment == STATIC) return static(c, mode)
         if (!mode.contains('w')) return read(c)
         val pkg = source(c, "write", drawing = true)
-        // Held from here, so the phone cannot fall asleep between the app's write and the paint.
-        val wake = c.getSystemService(PowerManager::class.java)
+        val uid = Binder.getCallingUid()
+        // Read into memory through a pipe: nothing is written to storage, and the size is capped as it comes.
+        if (streams.incrementAndGet() > MAX_STREAMS) {
+            streams.decrementAndGet()
+            Log.i(TAG, "refused $pkg (write, $MAX_STREAMS pictures already on their way)")
+            throw FileNotFoundException("busy: $MAX_STREAMS pictures already on their way")
+        }
+        try {
+            // Held from here, so the phone cannot fall asleep between the app's write and the paint.
+            hold(c, uid, pkg)
+            val (readEnd, writeEnd) = ParcelFileDescriptor.createReliablePipe()
+            readers.execute {
+                val bytes = try {
+                    readAll(readEnd, pkg)
+                } finally {
+                    streams.decrementAndGet()
+                }
+                if (bytes != null) offer(c, Incoming(pkg, uid, bytes))
+            }
+            return writeEnd
+        } catch (t: Throwable) {
+            streams.decrementAndGet()
+            throw t
+        }
+    }
+
+    // ------------------------------------------------- the sleep app's pictures
+
+    /** A picture, or a clear when [bytes] is null. */
+    private class Incoming(val pkg: String, val uid: Int, val bytes: ByteArray?)
+
+    private val streams = AtomicInteger()
+    private val readers = Executors.newFixedThreadPool(MAX_STREAMS)
+    private val slotLock = Any()
+    /** Only the newest waits: a picture not yet painted is replaced by the next. */
+    private var pending: Incoming? = null
+    private var draining = false
+    private var wake: PowerManager.WakeLock? = null
+
+    /** The pipe to its end, at most [MAX_APP_BYTES]; null if it is larger, stalls or breaks. */
+    private fun readAll(pipe: ParcelFileDescriptor, pkg: String): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        try {
+            val fd = pipe.fileDescriptor
+            val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
+            while (true) {
+                if (Os.poll(poll, STALL_MS) == 0) {
+                    Log.w(TAG, "dropped $pkg (nothing sent for ${STALL_MS / 1000} s)")
+                    pipe.closeWithError("stalled")
+                    return null
+                }
+                val n = Os.read(fd, buf, 0, buf.size)
+                if (n <= 0) break
+                if (out.size() + n > MAX_APP_BYTES) {
+                    Log.w(TAG, "dropped $pkg (over ${MAX_APP_BYTES / 1024 / 1024} MB)")
+                    pipe.closeWithError("over ${MAX_APP_BYTES / 1024 / 1024} MB")
+                    return null
+                }
+                out.write(buf, 0, n)
+            }
+            pipe.close()
+        } catch (t: Throwable) {
+            Log.w(TAG, "dropped $pkg (${t.javaClass.simpleName})")
+            runCatching { pipe.close() }
+            return null
+        }
+        return if (out.size() > 0) out.toByteArray() else null
+    }
+
+    /** One wake lock, billed to the app that sends: battery usage names it. */
+    private fun hold(c: Context, uid: Int, pkg: String) = synchronized(slotLock) {
+        val lock = wake ?: c.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kompakt:sleepscreen")
-        wake?.acquire(WAKE_MS)
-        // A file of its own: a second picture sent while the first is converted must not touch it.
-        val tmp = File.createTempFile("sleep_app_", ".tmp", cache(c))
-        return ParcelFileDescriptor.open(tmp,
-            ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or
-                ParcelFileDescriptor.MODE_WRITE_ONLY, worker) { set(c, pkg, tmp, wake) }
+            ?.apply { setReferenceCounted(false) }
+            ?.also { wake = it }
+            ?: return@synchronized
+        try {
+            lock.setWorkSource(WorkSource(uid, pkg))
+        } catch (t: Throwable) {
+            // unattributed, still held
+        }
+        lock.acquire(WAKE_MS)
+    }
+
+    private fun offer(c: Context, item: Incoming) {
+        hold(c, item.uid, item.pkg)
+        synchronized(slotLock) {
+            if (pending?.bytes != null) Log.i(TAG, "${item.pkg}: a newer picture replaces the one waiting")
+            pending = item
+            if (!draining) {
+                draining = true
+                worker.post { drain(c) }
+            }
+        }
+    }
+
+    /** Worker thread: one at a time, so clears and previews queued here get their turn between pictures. */
+    private fun drain(c: Context) {
+        val item = synchronized(slotLock) {
+            pending.also { pending = null } ?: run {
+                draining = false
+                release()
+                null
+            }
+        } ?: return
+        try {
+            when {
+                item.pkg != SleepImage.app(c) -> Log.i(TAG, "dropped ${item.pkg} (no longer the sleep app)")
+                item.bytes == null -> {
+                    SleepImage.clearFromApp(c)
+                    Log.i(TAG, "cleared by ${item.pkg}")
+                }
+                SleepImage.setFromApp(c, item.bytes) -> Log.i(TAG, "set by ${item.pkg} (${item.bytes.size} bytes)")
+                else -> Log.w(TAG, "dropped ${item.pkg} (not a picture)")
+            }
+        } finally {
+            synchronized(slotLock) {
+                if (pending != null) {
+                    worker.post { drain(c) }
+                } else {
+                    draining = false
+                    release()
+                }
+            }
+        }
+    }
+
+    /** Nothing waiting and nothing on its way: the phone may sleep. */
+    private fun release() {
+        if (streams.get() == 0 && wake?.isHeld == true) wake?.release()
     }
 
     /** Static: Kompakt Sleep writes the user's picture, reads it back for its preview. */
@@ -210,24 +344,6 @@ class SleepScreenProvider : ContentProvider() {
         }
     }
 
-    /** Worker thread: the app closed its picture. Shown as it comes, as the always-on display does. */
-    private fun set(c: Context, pkg: String, tmp: File, lock: PowerManager.WakeLock?) {
-        try {
-            val size = tmp.length()
-            when {
-                pkg != SleepImage.app(c) -> Log.i(TAG, "dropped $pkg (no longer the sleep app)")
-                size == 0L || size > MAX_BYTES -> Log.w(TAG, "dropped $pkg ($size bytes)")
-                SleepImage.setFromApp(c, tmp) -> {
-                    Log.i(TAG, "set by $pkg ($size bytes)")
-                }
-                else -> Log.w(TAG, "dropped $pkg (not a picture)")
-            }
-        } finally {
-            tmp.delete()
-            if (lock?.isHeld == true) lock.release()
-        }
-    }
-
     /** Back to the phone's own picture; the app stays the sleep app. */
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int {
         val c = context ?: return 0
@@ -247,11 +363,8 @@ class SleepScreenProvider : ContentProvider() {
             }
             return 1
         }
-        val pkg = source(c, "clear")
-        worker.post {
-            SleepImage.clearFromApp(c)
-            Log.i(TAG, "cleared by $pkg")
-        }
+        // Through the same slot as the pictures, so a clear and a picture keep their order.
+        offer(c, Incoming(source(c, "clear"), Binder.getCallingUid(), null))
         return 1
     }
 

@@ -13,12 +13,16 @@
     android:keepScreenOn="true"
     tools:context=".CameraActivity">
 
+    <!-- Kompakt: 15dp in from the sides and top, always the photo's 3:4; 16:9 video shows inside it with black bars. -->
     <androidx.camera.view.PreviewView
         android:id="@+id/viewFinder"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginStart="15dp"
+        android:layout_marginTop="15dp"
+        android:layout_marginEnd="15dp"
         android:soundEffectsEnabled="false"
-        app:layout_constraintBottom_toTopOf="@+id/secondaryBottomBarLayout"
+        app:layout_constraintDimensionRatio="H,3:4"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
@@ -69,13 +73,13 @@
         android:id="@+id/islandView"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
         android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
         app:layout_constraintStart_toStartOf="@+id/viewFinder"
-        app:layout_constraintTop_toTopOf="@+id/viewFinder" />
+        app:layout_constraintTop_toBottomOf="@+id/secondaryBottomBarLayout" />
 
     <org.lineageos.aperture.ui.views.CountDownView
         android:id="@+id/countDownView"
@@ -87,152 +91,158 @@
         app:layout_constraintStart_toStartOf="@+id/viewFinder"
         app:layout_constraintTop_toTopOf="@+id/viewFinder" />
 
+    <!-- Kompakt: the shutter iris on a photo, under the frame so its corners stay paper. -->
+    <com.kompakt.camera.ApertureView
+        android:id="@+id/kompaktApertureView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@+id/viewFinder"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
+        app:layout_constraintStart_toStartOf="@+id/viewFinder"
+        app:layout_constraintTop_toTopOf="@+id/viewFinder" />
+
+    <!-- Kompakt: the viewfinder's rounded outline; its corners are paper. -->
+    <com.kompakt.camera.FrameView
+        android:id="@+id/kompaktFrameView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@+id/viewFinder"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
+        app:layout_constraintStart_toStartOf="@+id/viewFinder"
+        app:layout_constraintTop_toTopOf="@+id/viewFinder" />
+
+    <!-- Kompakt: the sliders sit 12dp inside the frame: a paper track and thumb, ink outline and text. -->
     <org.lineageos.aperture.ui.views.HorizontalSlider
         android:id="@+id/zoomLevel"
         android:layout_width="250dp"
         android:layout_height="32dp"
+        android:layout_marginBottom="12dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@+id/viewFinder"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:thumbColor="@android:color/white"
-        app:thumbTextColor="@android:color/black"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
+        app:layout_constraintStart_toStartOf="@+id/viewFinder"
+        app:thumbColor="@color/gray_10"
+        app:thumbTextColor="@color/gray_60"
         app:thumbTextSize="10dp"
-        app:trackColor="#7FCCCCCC" />
+        app:trackBorderColor="@color/gray_60"
+        app:trackColor="@color/gray_10" />
 
     <org.lineageos.aperture.ui.views.VerticalSlider
         android:id="@+id/exposureLevel"
         android:layout_width="32dp"
         android:layout_height="250dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="12dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@+id/viewFinder"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
         app:layout_constraintTop_toTopOf="@+id/viewFinder"
-        app:thumbColor="@android:color/white"
-        app:thumbTextColor="@android:color/black"
+        app:thumbColor="@color/gray_10"
+        app:thumbTextColor="@color/gray_60"
         app:thumbTextSize="10dp"
-        app:trackBorderColor="#a9a7aa"
-        app:trackColorGradient="true"
-        app:trackColorGradientCenter="#636363"
-        app:trackColorGradientEnd="@color/gray_60"
-        app:trackColorGradientStart="@color/gray_60" />
+        app:trackBorderColor="@color/gray_60"
+        app:trackColor="@color/gray_10" />
 
-    <HorizontalScrollView
+    <!-- Kompakt: the options are a solid sheet inside the frame's bottom, four to a row. -->
+    <com.kompakt.camera.WrapLayout
         android:id="@+id/secondaryTopBarLayout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/gray_10"
-        android:fillViewport="true"
-        android:scrollbars="none"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/kompakt_sheet"
+        android:paddingHorizontal="2dp"
+        android:paddingVertical="6dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@+id/secondaryBottomBarLayout"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
+        app:layout_constraintBottom_toBottomOf="@+id/viewFinder"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
+        app:layout_constraintStart_toStartOf="@+id/viewFinder">
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="top|center"
-            android:paddingVertical="8dp">
+        <!-- Kompakt: Style first (Normal, B/W, Film or VHS), applied to the saved file -->
+        <Button
+            android:id="@+id/styleButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_style_normal"
+            android:text="@string/kompakt_style_normal" />
 
-            <!-- Cannot mess with fixed padding from here because of insets -->
-            <Space
-                android:layout_width="16dp"
-                android:layout_height="match_parent" />
+        <!-- Photo mode specific settings -->
+        <Button
+            android:id="@+id/aspectRatioButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_aspect_ratio"
+            android:text="@string/aspect_ratio_4_3" />
 
-            <!-- Kompakt: Style first (Normal, B/W, Film or VHS), applied to the saved file -->
-            <Button
-                android:id="@+id/styleButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_style_normal"
-                android:text="@string/kompakt_style_normal" />
+        <Button
+            android:id="@+id/effectButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_blur_off"
+            android:text="@string/effect_none" />
 
-            <!-- Photo mode specific settings -->
-            <Button
-                android:id="@+id/aspectRatioButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_aspect_ratio"
-                android:text="@string/aspect_ratio_4_3" />
+        <!-- Video mode specific settings -->
+        <Button
+            android:id="@+id/videoQualityButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_hd"
+            android:text="@string/video_quality_fhd" />
 
-            <Button
-                android:id="@+id/effectButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_blur_off"
-                android:text="@string/effect_none" />
+        <Button
+            android:id="@+id/videoFrameRateButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_video_frame_rate"
+            android:text="@string/video_framerate_auto" />
 
-            <!-- Video mode specific settings -->
-            <Button
-                android:id="@+id/videoQualityButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_hd"
-                android:text="@string/video_quality_fhd" />
+        <Button
+            android:id="@+id/videoDynamicRangeButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_hdr_off"
+            android:text="@string/video_dynamic_range_sdr" />
 
-            <Button
-                android:id="@+id/videoFrameRateButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_video_frame_rate"
-                android:text="@string/video_framerate_auto" />
+        <Button
+            android:id="@+id/micButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_mic_off"
+            android:text="@string/mic_off" />
 
-            <Button
-                android:id="@+id/videoDynamicRangeButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_hdr_off"
-                android:text="@string/video_dynamic_range_sdr" />
+        <!-- Common settings -->
+        <Button
+            android:id="@+id/timerButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_timer_off"
+            android:text="@string/timer_off" />
 
-            <Button
-                android:id="@+id/micButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_mic_off"
-                android:text="@string/mic_off" />
+        <Button
+            android:id="@+id/gridButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_grid_3x3_off"
+            android:text="@string/grid_off" />
 
-            <!-- Common settings -->
-            <Button
-                android:id="@+id/timerButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_timer_off"
-                android:text="@string/timer_off" />
+        <Button
+            android:id="@+id/settingsButton"
+            style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
+            android:drawableTop="@drawable/ic_settings"
+            android:text="@string/settings" />
 
-            <Button
-                android:id="@+id/gridButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_grid_3x3_off"
-                android:text="@string/grid_off" />
-
-            <Button
-                android:id="@+id/settingsButton"
-                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
-                android:drawableTop="@drawable/ic_settings"
-                android:text="@string/settings" />
-
-            <!-- Cannot mess with fixed padding from here because of insets -->
-            <Space
-                android:layout_width="16dp"
-                android:layout_height="match_parent" />
-
-        </LinearLayout>
-
-    </HorizontalScrollView>
+    </com.kompakt.camera.WrapLayout>
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/secondaryBottomBarLayout"
         android:layout_width="0dp"
-        android:layout_height="72dp"
-        app:layout_constraintBottom_toTopOf="@+id/primaryBarLayout"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <com.google.android.material.divider.MaterialDivider
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent" />
+        android:layout_height="36dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        app:layout_constraintEnd_toEndOf="@+id/viewFinder"
+        app:layout_constraintStart_toStartOf="@+id/viewFinder"
+        app:layout_constraintTop_toTopOf="@+id/viewFinder">
 
         <ImageButton
             android:id="@+id/proButton"
             style="@style/Theme.Aperture.Camera.SecondaryBottomBarButton"
-            android:layout_marginStart="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/kompakt_corner_button"
+            android:padding="7dp"
+            app:backgroundTint="@null"
             android:contentDescription="@string/pro_button_description"
             android:scaleType="fitXY"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -243,14 +253,19 @@
         <ImageButton
             android:id="@+id/googleLensButton"
             style="@style/Theme.Aperture.Camera.SecondaryBottomBarButton"
-            android:layout_marginStart="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/kompakt_corner_button"
+            app:backgroundTint="@null"
             android:contentDescription="@string/google_lens_button_description"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_google_lens"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:tint="@android:color/white" />
+            app:tint="@color/gray_60" />
 
         <!-- Kompakt: hidden. There is one camera, so the selector only ever reads 1x; its other job is resetting the zoom after a. -->
         <org.lineageos.aperture.ui.views.LensSelectorLayout
@@ -264,11 +279,17 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- Kompakt: which camera is in use, where the lens selector was. -->
+        <!-- Kompakt: the next capture's Style, a pill in the frame's top centre; tapping it steps the styles. While recording it shows the time. -->
         <TextView
-            android:id="@+id/cameraFacingText"
+            android:id="@+id/kompaktStylePill"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/kompakt_pill"
+            android:drawablePadding="6dp"
+            android:drawableTint="@color/gray_60"
+            android:gravity="center"
+            android:paddingStart="11dp"
+            android:paddingEnd="14dp"
             android:letterSpacing="0.1"
             android:textAllCaps="true"
             android:textColor="@color/secondary_bar_button_icon"
@@ -282,7 +303,11 @@
         <ImageButton
             android:id="@+id/flashButton"
             style="@style/Theme.Aperture.Camera.SecondaryBottomBarButton"
-            android:layout_marginEnd="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/kompakt_corner_button"
+            android:padding="7dp"
+            app:backgroundTint="@null"
             android:contentDescription="@string/flash_button_description"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -294,16 +319,17 @@
         android:id="@+id/primaryBarLayout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:paddingTop="16dp"
-        app:layout_constraintBottom_toTopOf="@+id/cameraModeSelectorLayout"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/viewFinder"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
         <ImageButton
             android:id="@+id/shutterButton"
-            android:layout_width="75dp"
-            android:layout_height="75dp"
+            android:layout_width="96dp"
+            android:layout_height="96dp"
             android:background="@null"
+            android:scaleType="fitCenter"
             android:contentDescription="@string/shutter_button_description"
             android:soundEffectsEnabled="false"
             android:src="@drawable/avd_photo_capture"
@@ -314,13 +340,15 @@
 
         <androidx.cardview.widget.CardView
             android:id="@+id/galleryButtonCardView"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
-            android:layout_marginStart="32dp"
-            android:backgroundTint="@color/gray_10"
+            android:layout_marginStart="35dp"
+            android:foreground="@drawable/kompakt_round_outline"
             android:scaleType="fitXY"
-            app:cardCornerRadius="8dp"
+            app:cardBackgroundColor="@color/gray_10"
+            app:cardCornerRadius="24dp"
+            app:cardElevation="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
@@ -336,7 +364,7 @@
                     android:contentDescription="@string/gallery_button_description"
                     android:scaleX="0.50"
                     android:scaleY="0.50"
-                    app:tint="?attr/colorOnSecondaryContainer" />
+                    app:tint="@color/gray_60" />
 
                 <ImageView
                     android:id="@+id/galleryButtonPreviewImageView"
@@ -350,37 +378,42 @@
 
         </androidx.cardview.widget.CardView>
 
+        <!-- Kompakt: Photo, Video, Scan in one round button; the icon is the current mode. -->
         <ImageButton
-            android:id="@+id/flipCameraButton"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:layout_marginEnd="32dp"
-            android:background="@null"
-            android:contentDescription="@string/flip_camera_button_description"
+            android:id="@+id/kompaktModeButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="35dp"
+            android:background="@drawable/kompakt_round_button"
+            android:contentDescription="@string/camera_mode_photo"
             android:scaleType="center"
-            android:src="@drawable/ic_flip_camera"
+            android:src="@drawable/kompakt_ic_mode_photo"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
+        <!-- Kompakt: the mode button's size; the drawable draws the outline. -->
         <ImageButton
             android:id="@+id/videoRecordingStateButton"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@null"
+            android:scaleType="fitXY"
             android:contentDescription="@string/video_recording_state_button_description"
             android:src="@drawable/avd_video_recording_pause"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="@+id/flipCameraButton"
-            app:layout_constraintStart_toStartOf="@+id/flipCameraButton"
+            app:layout_constraintEnd_toEndOf="@+id/kompaktModeButton"
+            app:layout_constraintStart_toStartOf="@+id/kompaktModeButton"
             app:layout_constraintTop_toTopOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <!-- Kompakt: replaced by the mode button. -->
     <org.lineageos.aperture.ui.views.CameraModeSelectorLayout
         android:id="@+id/cameraModeSelectorLayout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
