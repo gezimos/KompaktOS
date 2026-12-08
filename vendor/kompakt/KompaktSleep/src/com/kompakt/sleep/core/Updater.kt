@@ -108,6 +108,8 @@ object Updater {
     }
 
     private fun update(c: Context): Boolean {
+        // Before the first unlock after the update that moves the choices: nothing to go by yet.
+        if (!Screens.ready(c)) return false
         Screens.migrate(c)
         val alarms = c.getSystemService(AlarmManager::class.java)
         // Static, Android AOD or another app: nothing to draw, nothing to wake the phone for.
@@ -117,6 +119,9 @@ object Updater {
         }
         val now = System.currentTimeMillis()
         val screen = Screens.active(c)
+        // Before the first unlock only the clock can be drawn (photos are locked): the rest keep the
+        // picture KompaktOS put back, and BOOT_COMPLETED draws them after the unlock.
+        if (screen !== Aod2Screen && !Screens.unlocked(c)) return false
         val picture = screen.draw(c, now)
         // Nothing of its own (no pictures, no cover): Static shows in its place.
         val sent = if (picture != null) SleepScreenApi.push(c, picture) else SleepScreenApi.clear(c)

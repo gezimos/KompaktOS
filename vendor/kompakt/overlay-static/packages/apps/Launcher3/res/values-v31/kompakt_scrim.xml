@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the wash over a Recents card while its menu is open. It was black at 40%,
+     a grey dither over the whole thumbnail for as long as the menu stayed open. Defined
+     upstream only in values-v31, so the override sits there too. -->
+<resources>
+    <color name="overview_foreground_scrim_color">@android:color/transparent</color>
+</resources>

@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 14:00:00 +0200
+Subject: [PATCH] Kompakt: the fingerprint prompt does not dim the app
+
+BiometricPrompt's window dimmed the app behind it to 50% black
+(FLAG_DIM_BEHIND, added straight to WindowManager, so the PhoneWindow
+change in 0013 never reached it): a grey dither over the whole screen
+whenever an app asked for a fingerprint. The dim is 0, and the panel
+gets a 2dp on-surface edge on the shape of its clip, inset past the
+bottom as the clip is, so a white panel stays visible over a white app.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/AuthContainerView.java b/packages/SystemUI/src/com/android/systemui/biometrics/AuthContainerView.java
+index e883e97..6eb5e80 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/AuthContainerView.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/AuthContainerView.java
+@@ -122,7 +122,9 @@ public class AuthContainerView extends LinearLayout
+     private static final int STATE_ANIMATING_OUT = 4;
+     private static final int STATE_GONE = 5;
+ 
+-    private static final float BACKGROUND_DIM_AMOUNT = 0.5f;
++    // Kompakt: no dim behind the prompt; 50% black over the app was a grey dither on e-ink.
++    // The panel has its own edge instead (BiometricViewSizeBinder).
++    private static final float BACKGROUND_DIM_AMOUNT = 0f;
+ 
+     /** Shows biometric prompt dialog animation. */
+     private static final String SHOW = "show";
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/BiometricViewSizeBinder.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/BiometricViewSizeBinder.kt
+index c500857..246842c 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/BiometricViewSizeBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/BiometricViewSizeBinder.kt
+@@ -20,6 +20,8 @@ import android.animation.Animator
+ import android.animation.AnimatorSet
+ import android.graphics.Outline
+ import android.graphics.Rect
++import android.graphics.drawable.GradientDrawable
++import android.graphics.drawable.InsetDrawable
+ import android.hardware.biometrics.Flags
+ import android.transition.AutoTransition
+ import android.transition.TransitionManager
+@@ -151,6 +153,29 @@ object BiometricViewSizeBinder {
+                 }
+             }
+ 
++        // Kompakt: with no dim behind it (AuthContainerView), the panel needs its own edge on a
++        // white app: a 2dp ink line on the same rounded shape as the clip above, inset past the
++        // bottom as the clip is, so only the top and the sides show.
++        panelView.background =
++            InsetDrawable(
++                GradientDrawable().apply {
++                    setColor(
++                        view.context.getColor(
++                            com.android.internal.R.color.materialColorSurfaceBright
++                        )
++                    )
++                    setStroke(
++                        (2 * pxToDp).toInt(),
++                        view.context.getColor(com.android.internal.R.color.materialColorOnSurface),
++                    )
++                    setCornerRadius(cornerRadiusPx.toFloat())
++                },
++                0,
++                0,
++                0,
++                -cornerRadiusPx,
++            )
++
+         // ConstraintSets for animating between prompt sizes
+         val baseConstraintSet = ConstraintSet()
+         baseConstraintSet.clone(view as ConstraintLayout)
+-- 
+2.43.0
+

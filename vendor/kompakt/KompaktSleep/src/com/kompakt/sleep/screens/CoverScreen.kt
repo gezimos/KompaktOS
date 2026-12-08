@@ -9,7 +9,10 @@ import com.kompakt.sleep.core.Option
 import com.kompakt.sleep.core.Screens
 import com.kompakt.sleep.core.SleepScreen
 
-/** The cover of the book open in KOReader, as a Kindle shows it. */
+/**
+ * The cover of the book open in KOReader, as a Kindle shows it. Not a Dynamic kind since version 50
+ * (it was the same picture as E-reader mode's cover): its rows and Fit or Fill are on the E-reader tab.
+ */
 object CoverScreen : SleepScreen {
     override val id = "cover"
     override val title = "Book cover"

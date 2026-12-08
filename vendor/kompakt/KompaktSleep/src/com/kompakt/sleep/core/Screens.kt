@@ -1,10 +1,11 @@
 package com.kompakt.sleep.core
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.UserManager
 import com.kompakt.sleep.screens.Aod2Screen
 import com.kompakt.sleep.screens.AodScreen
 import com.kompakt.sleep.screens.CarouselScreen
-import com.kompakt.sleep.screens.CoverScreen
 import com.kompakt.sleep.screens.PictureScreen
 
 /**
@@ -21,7 +22,6 @@ object Screens {
         AodScreen,
         Aod2Screen,
         CarouselScreen,
-        CoverScreen,
     )
 
     private const val PREFS = "kompakt_sleep"
@@ -32,9 +32,46 @@ object Screens {
     private const val KEY_MIGRATED = "static_dynamic"
     const val APP = "app:"
 
-    fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** Device storage: the clock runs before the first unlock after a restart, and reads these. */
+    fun prefs(c: Context): SharedPreferences {
+        moveOnce(c)
+        return c.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
 
-    fun dynamicChoice(c: Context): String = prefs(c).getString(KEY_DYNAMIC, null) ?: Aod2Screen.id
+    /** Credential storage is open: what only it holds (photos, calendar, weather apps) can be read. */
+    fun unlocked(c: Context) = c.getSystemService(UserManager::class.java)?.isUserUnlocked == true
+
+    /** The choices are in device storage; false only before the first unlock after the update that moves them. */
+    fun ready(c: Context): Boolean {
+        moveOnce(c)
+        return moved
+    }
+
+    private const val MOVED = "moved_to_device_storage"
+
+    @Volatile
+    private var moved = false
+
+    /** Up to version 50 the choices were in credential storage: moved across once, when it is open. */
+    private fun moveOnce(c: Context) {
+        if (moved) return
+        synchronized(this) {
+            if (moved) return
+            val de = c.createDeviceProtectedStorageContext()
+            val mark = de.getSharedPreferences(MOVED, Context.MODE_PRIVATE)
+            if (!mark.getBoolean(MOVED, false)) {
+                if (!unlocked(c) || !de.moveSharedPreferencesFrom(c, PREFS)) return
+                mark.edit().putBoolean(MOVED, true).commit()
+            }
+            moved = true
+        }
+    }
+
+    /** A kind no longer listed (Book cover, now only E-reader mode's cover) falls back to the default. */
+    fun dynamicChoice(c: Context): String {
+        val choice = prefs(c).getString(KEY_DYNAMIC, null) ?: return Aod2Screen.id
+        return if (choice.startsWith(APP) || dynamics.any { it.id == choice }) choice else Aod2Screen.id
+    }
 
     /** The Dynamic kind this app draws when it is the choice; another app's choice draws none here. */
     fun active(c: Context): SleepScreen =

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 13:00:00 +0200
+Subject: [PATCH] Kompakt: the Internet and Bluetooth panels list two entries
+
+The Internet panel listed up to three Wi-Fi networks and See all. With a
+SIM row as well, that left the Share and Done buttons cut off at the
+bottom of the 800 px screen. It now lists two, the connected one
+included, and See all for the rest. The Bluetooth panel had the same
+three device rows above Pair new device and its buttons; it lists two.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/bluetooth/qsdialog/DeviceItemInteractor.kt b/packages/SystemUI/src/com/android/systemui/bluetooth/qsdialog/DeviceItemInteractor.kt
+index e458b8092cda..3271c453a29f 100644
+--- a/packages/SystemUI/src/com/android/systemui/bluetooth/qsdialog/DeviceItemInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/bluetooth/qsdialog/DeviceItemInteractor.kt
+@@ -173,6 +173,8 @@ constructor(
+ 
+     companion object {
+         private const val TAG = "DeviceItemInteractor"
+-        private const val MAX_DEVICE_ITEM_ENTRY = 3
++        // Kompakt: two devices, then See all; with three, the buttons below fell off the
++        // 800 px screen, as in the Internet panel (0181).
++        private const val MAX_DEVICE_ITEM_ENTRY = 2
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/dialog/InternetDetailsContentController.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/dialog/InternetDetailsContentController.java
+index fc8f586ea75c..5a96b56db053 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/dialog/InternetDetailsContentController.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/dialog/InternetDetailsContentController.java
+@@ -155,7 +155,9 @@ public class InternetDetailsContentController implements AccessPointController.A
+             new TelephonyDisplayInfo(TelephonyManager.NETWORK_TYPE_UNKNOWN,
+                     TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE, false, false, false);
+ 
+-    static final int MAX_WIFI_ENTRY_COUNT = 3;
++    // Kompakt: two Wi-Fi rows, the connected one included; with three, See all pushed the
++    // Share and Done buttons off the 800 px screen.
++    static final int MAX_WIFI_ENTRY_COUNT = 2;
+ 
+     static final int SATELLITE_CONNECTED = 2;
+     static final int SATELLITE_STARTED = 1;
+-- 
+2.43.0
+

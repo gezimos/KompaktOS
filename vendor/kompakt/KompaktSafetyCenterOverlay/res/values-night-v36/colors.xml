@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the names the theme does not pick by mode, for dark mode. -->
+<resources>
+    <color name="sc_shield_accent_fixed_variant">#ff000000</color>
+    <color name="safety_center_outline_button_info">#ffffffff</color>
+    <color name="safety_center_outline_button_recommend">#ffffffff</color>
+    <color name="safety_center_outline_button_warn">#ffffffff</color>
+</resources>

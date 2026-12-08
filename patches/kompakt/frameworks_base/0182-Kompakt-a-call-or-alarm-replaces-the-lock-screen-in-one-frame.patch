@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 14:00:00 +0200
+Subject: [PATCH] Kompakt: a call or alarm replaces the lock screen in one frame
+
+When a call, alarm or camera opened over the lock screen, the scene
+transition to Occluded ran a 933 ms tween that faded the lock screen
+out over the app for its first half and slid it up 100dp. The animation
+scale does not reach scene transitions, so on e-ink the lock screen
+showed through the incoming call. The spec is snap() with no
+transformations.
+
+---
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToOccludedTransition.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToOccludedTransition.kt
+index 2f4ab50..5768248 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToOccludedTransition.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToOccludedTransition.kt
+@@ -15,17 +15,12 @@
+  */
+ package com.android.systemui.scene.ui.composable.transitions
+ 
+-import androidx.compose.animation.core.tween
+-import androidx.compose.ui.unit.dp
+-import com.android.compose.animation.Easings
++import androidx.compose.animation.core.snap
+ import com.android.compose.animation.scene.TransitionBuilder
+-import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+ 
++// Kompakt: a call, alarm or camera opening over the lock screen replaces it in one frame. The
++// 933 ms tween faded and slid the lock screen over the app for its first half; the animation
++// scale does not reach scene transitions, and on e-ink it showed the lock screen through the app.
+ fun TransitionBuilder.lockscreenToOccludedTransition(durationScale: Double = 1.0) {
+-    spec = tween(durationMillis = 933)
+-
+-    fractionRange(end = 0.5f) { fade(LockscreenElementKeys.Root) }
+-    fractionRange(easing = Easings.StandardDecelerate) {
+-        translate(LockscreenElementKeys.Root, y = -100.dp)
+-    }
++    spec = snap()
+ }
+-- 
+2.43.0
+

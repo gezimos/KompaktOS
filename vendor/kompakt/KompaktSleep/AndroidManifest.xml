@@ -2,7 +2,7 @@
 <!-- versionCode rises with every change, so an update installed outside the ROM wins. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.sleep"
-    android:versionCode="49"
+    android:versionCode="51"
     android:versionName="1.0">
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
@@ -59,9 +59,12 @@
             </intent-filter>
         </activity>
 
-        <!-- The alarm, and what drops it or moves the clock. Only the system and this app send these. -->
-        <receiver android:name=".core.TickReceiver" android:exported="false">
+        <!-- The alarm, and what drops it or moves the clock. Only the system and this app send these.
+             Runs before the first unlock, so the clock keeps going after a restart. -->
+        <receiver android:name=".core.TickReceiver" android:exported="false"
+            android:directBootAware="true">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
@@ -83,6 +86,7 @@
         <receiver
             android:name=".core.RedrawReceiver"
             android:exported="true"
+            android:directBootAware="true"
             android:permission="android.permission.DEVICE_POWER">
             <intent-filter>
                 <action android:name="com.kompakt.sleepscreen.action.REDRAW" />

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the phone icon on the answer button. The button's face is white in both
+     modes, so the icon is black in both; the green was a grey on the e-ink screen. -->
+<resources>
+    <color name="incoming_answer_icon">#ff000000</color>
+</resources>

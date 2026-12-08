@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: Safety Center in two inks. v36, so these beat the target's v33 and v34 values.
+     The light and dark names are picked by the theme; the rest have a values-night twin. -->
+<resources>
+    <!-- The shield: ink with a paper check, no disc behind it. -->
+    <color name="sc_status_info_light">#ff000000</color>
+    <color name="sc_status_recommend_light">#ff000000</color>
+    <color name="sc_status_warn_light">#ff000000</color>
+    <color name="sc_status_info_dark">#ffffffff</color>
+    <color name="sc_status_recommend_dark">#ffffffff</color>
+    <color name="sc_status_warn_dark">#ffffffff</color>
+    <color name="sc_status_background_info_light">#ffffffff</color>
+    <color name="sc_status_background_recommend_light">#ffffffff</color>
+    <color name="sc_status_background_warn_light">#ffffffff</color>
+    <color name="sc_status_background_info_dark">#ff000000</color>
+    <color name="sc_status_background_recommend_dark">#ff000000</color>
+    <color name="sc_status_background_warn_dark">#ff000000</color>
+    <color name="sc_shield_accent">#ffffffff</color>
+    <color name="sc_shield_accent_dark">#ff000000</color>
+    <color name="sc_shield_accent_fixed_variant">#ffffffff</color>
+
+    <!-- The icons beside each entry. -->
+    <color name="sc_icon_info_light">#ff000000</color>
+    <color name="sc_icon_recommend_light">#ff000000</color>
+    <color name="sc_icon_warn_light">#ff000000</color>
+    <color name="sc_icon_null_light">#ff000000</color>
+    <color name="sc_icon_info_dark">#ffffffff</color>
+    <color name="sc_icon_recommend_dark">#ffffffff</color>
+    <color name="sc_icon_warn_dark">#ffffffff</color>
+    <color name="sc_icon_null_dark">#ffffffff</color>
+
+    <!-- Scan device and the issue buttons: a light grey that is one of the panel's own 16
+         levels, so it is not dithered, with their black text. It no longer goes to 30% while
+         a scan runs. -->
+    <color name="safety_center_button_info">#ffeeeeee</color>
+    <color name="safety_center_button_recommend">#ffeeeeee</color>
+    <color name="safety_center_button_warn">#ffeeeeee</color>
+    <color name="safety_center_outline_button_info">#ff000000</color>
+    <color name="safety_center_outline_button_recommend">#ff000000</color>
+    <color name="safety_center_outline_button_warn">#ff000000</color>
+</resources>

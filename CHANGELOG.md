@@ -14,6 +14,13 @@ the boot and vendor images from
   4G-only networks such as KPN the phone then lost the network a minute after
   connecting. Every boot now switches calls over 4G back to MediaTek's IMS, and
   the page only offers MediaTek's IMS app. `patches/kompakt/treble_app/0006`.
+- **The incoming call screen no longer turns black.** Its background colour came
+  from a helper that starts out clear, so a call that came in before the helper
+  had its first update showed a black screen with only the white answer button.
+  Swiping down to decline also faded the background to black, spam-flagged calls
+  used a see-through red, and the button and caller details faded to grey while
+  dragged. The background is now always the solid page colour, and the button
+  stays white with a black phone icon. `patches/kompakt/packages_apps_Dialer/0007`.
 
 ### Mobile network
 
@@ -49,9 +56,10 @@ the boot and vendor images from
 
 - **Kompakt Sleep, the sleep screen's own app.** Kompakt app, Display, Sleep
   screen opens it. Static: a picture of your own or the built-in one. Dynamic:
-  a screen that updates while the phone sleeps, Kompakt AOD, Android AOD,
-  Carousel (your pictures in turn) or Book cover. E-reader: what a reading app
-  leaves when you lock. Settings: the Dynamic switch, the schedule, and the
+  a screen that updates while the phone sleeps, Kompakt AOD, Android AOD or
+  Carousel (your pictures in turn). E-reader: what a reading app leaves when
+  you lock, the page or, in KOReader, the book's cover, with where KOReader
+  saves it and Fit or Fill. Settings: the Dynamic switch, the schedule, and the
   e-ink mode of every sleep screen, Fast (black and white, dithered) or
   Quality (16 greys). `vendor/kompakt/KompaktSleep`.
 - **Kompakt AOD.** The clock, the weather, the next events and the newest
@@ -80,6 +88,11 @@ the boot and vendor images from
   shows the Static picture while the AOD switch is off, whatever dynamic
   screen is chosen, and nothing told you. Picking one now opens a sheet that
   says the switch is off, with Enable and Cancel. Kompakt Sleep 48.
+- **Kompakt AOD keeps time after a restart, before the first unlock.** The
+  sleep app only started after the first unlock, so the picture put back at
+  boot kept its old clock until then. Its clock now starts at boot; weather
+  and events show the last ones read until the unlock. Kompakt Sleep 51,
+  Kompakt app 446.
 - **The lock screen and always-on display are no longer white in dark mode
   after an update.** Builds before the paper wallpaper stored a plain white
   picture as the wallpaper, and an update keeps a stored wallpaper. A wallpaper
@@ -288,6 +301,30 @@ the boot and vendor images from
   user-installed apps, so those apps still failed. Every call is now allowed
   to them. `patches/kompakt/frameworks_base/0167`.
 
+### Quick Settings
+
+- **The Internet and Bluetooth panels' buttons are always on screen.** The
+  Internet panel listed three Wi-Fi networks and See all, which with a SIM row
+  pushed Share and Done off the bottom of the screen; the Bluetooth panel did
+  the same with three devices. Each now lists two, the connected one included,
+  and See all for the rest. `patches/kompakt/frameworks_base/0181`.
+- **A call or alarm replaces the lock screen at once.** It faded the lock
+  screen out over the app for half a second, so on e-ink the lock screen
+  showed through an incoming call. `patches/kompakt/frameworks_base/0182`.
+- **The fingerprint prompt no longer greys the app behind it.** Apps asking
+  for a fingerprint dimmed the screen to 50% black; the prompt now sits on the
+  app with a black edge. `patches/kompakt/frameworks_base/0183`.
+- **Quick Settings edit mode and tile details open at once,** with no
+  half-second crossfade over the panel. `patches/kompakt/frameworks_base/0184`.
+- **Screenshots are not dimmed or faded.** Capture more no longer darkens the
+  screen while it scrolls, the preview goes in one step, and the part of a long
+  screenshot cropped away is plain white. `patches/kompakt/frameworks_base/0185`.
+- **A Recents card no longer turns grey while its menu is open.** Tapping a
+  card's app name covered the whole card in a 40% black wash; the menu now
+  sits on the card with a black edge and no shadow. With gesture navigation,
+  the home screen no longer fades and zooms under the finger on a swipe up.
+  `patches/kompakt/packages_apps_Launcher3/0008`.
+
 ### Settings
 
 - **The search bar is spaced as the home page's, with a visible cursor.** The
@@ -297,6 +334,13 @@ the boot and vendor images from
   20 dp in, the text 8 dp after it, the dots 20 dp from the edge, and the
   cursor, hint and text are ink.
   `patches/kompakt/packages_apps_SettingsIntelligence/0001`.
+- **Security & privacy is in black and white.** The shield was green with a
+  pale green disc, the entry icons green, and the Scan device button a mid
+  green that dithered, with a 30% wash while it scanned. The shield and icons
+  are now ink with no disc, and the button is a light grey with black text
+  that stays solid while scanning. These colours sit in a second overlayable
+  list of the permission controller, which the existing overlay cannot reach.
+  `vendor/kompakt/KompaktSafetyCenterOverlay`.
 
 ### Launchers
 

@@ -27,6 +27,7 @@ import com.kompakt.sleep.core.SleepScreen
 import com.kompakt.sleep.core.SleepScreenApi
 import com.kompakt.sleep.core.Updater
 import com.kompakt.sleep.screens.AodScreen
+import com.kompakt.sleep.screens.CoverScreen
 import com.kompakt.sleep.screens.PictureScreen
 import com.kompakt.sleep.ui.Kit
 import com.kompakt.sleep.ui.PagedColumn
@@ -495,6 +496,11 @@ class MainActivity : Activity(), SettingsHost {
                 ))
             })
             page.addView(lockedInKoreaderRow())
+            // The cover's own rows (where KOReader saves it, Fit or Fill), once it is chosen.
+            if (Cover.inReader(this)) {
+                CoverScreen.settings(this).forEach { page.addView(optionRow(it)) }
+                page.addView(sizeRow(CoverScreen, this))
+            }
         }
         // Shown with or without the Kompakt build of KOReader: without it, the switch says where to get it.
         page.addView(kit.section("Read while phone is locked") {

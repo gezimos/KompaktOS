@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the app chip and its menu are flat; a 4dp shadow is a grey edge on e-ink.
+     The chip kept it after its menu first opened, whatever its layout said. -->
+<resources>
+    <dimen name="task_thumbnail_icon_menu_elevation">0dp</dimen>
+</resources>

@@ -211,8 +211,24 @@ object Weather {
         else -> "None"
     }
 
-    /** Off the main thread. */
-    fun now(c: Context): Now? = if (muditaInstalled(c)) mudita(c) else glanceNow(c)
+    /** Off the main thread. Before the first unlock the weather apps are locked: the last reading stands in. */
+    fun now(c: Context): Now? {
+        val p = Screens.prefs(c)
+        if (!Screens.unlocked(c)) {
+            if (!p.contains(KEY_LAST_T)) return null
+            return Now(p.getInt(KEY_LAST_T, 0), p.getString(KEY_LAST_UNIT, "").orEmpty(),
+                p.getInt(KEY_LAST_ID, 0), p.getString(KEY_LAST_INFO, null))
+        }
+        val now = (if (muditaInstalled(c)) mudita(c) else glanceNow(c)) ?: return null
+        p.edit().putInt(KEY_LAST_T, now.temperature).putString(KEY_LAST_UNIT, now.unit)
+            .putInt(KEY_LAST_ID, now.conditionId).putString(KEY_LAST_INFO, now.iconInfo).apply()
+        return now
+    }
+
+    private const val KEY_LAST_T = "weather_last_temperature"
+    private const val KEY_LAST_UNIT = "weather_last_unit"
+    private const val KEY_LAST_ID = "weather_last_condition"
+    private const val KEY_LAST_INFO = "weather_last_icon_info"
 
     /** The icon for a condition: OpenWeather ids, as Mudita Weather gives them; 0 (none) without one. */
     fun icon(now: Now): Int {

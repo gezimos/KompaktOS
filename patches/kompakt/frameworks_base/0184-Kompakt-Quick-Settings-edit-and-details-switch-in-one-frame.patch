@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 14:00:00 +0200
+Subject: [PATCH] Kompakt: Quick Settings edit and details switch in one frame
+
+Opening or leaving edit mode or a tile's details crossfaded the whole
+panel body over 500 ms (AnimatedContent fadeIn/fadeOut), both states at
+part alpha: a dither over the panel on e-ink. AnimatedContent with no
+enter or exit transition still drew both states together for a frame,
+so the body is now a plain Box that shows only the current state.
+
+---
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+index df7a3ee..27675d6
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+@@ -16,12 +16,7 @@
+ 
+ package com.android.systemui.qs.ui.composable
+ 
+-import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.core.animateFloatAsState
+-import androidx.compose.animation.core.tween
+-import androidx.compose.animation.fadeIn
+-import androidx.compose.animation.fadeOut
+-import androidx.compose.animation.togetherWith
+ import androidx.compose.foundation.focusable
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -292,19 +287,20 @@ private fun ContentScope.QuickSettingsContainer(
+         focusRequester.requestFocus()
+     }
+ 
+-    AnimatedContent(
++    // Kompakt: edit mode and tile details replace the panel in one frame. The 500 ms crossfade
++    // showed both at part alpha, and AnimatedContent with no transition still drew both for a frame.
++    val state =
++        when {
++            isEditing -> ShadeBodyState.Editing
++            tileDetails != null -> ShadeBodyState.TileDetails
++            else -> ShadeBodyState.Default
++        }
++    Box(
+         modifier = Modifier
+             .focusRequester(focusRequester)
+             .focusable()
+             .sysuiResTag("quick_settings_container"),
+-        targetState =
+-            when {
+-                isEditing -> ShadeBodyState.Editing
+-                tileDetails != null -> ShadeBodyState.TileDetails
+-                else -> ShadeBodyState.Default
+-            },
+-        transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(500)) },
+-    ) { state ->
++    ) {
+         when (state) {
+             ShadeBodyState.Editing -> {
+                 EditMode(
+-- 
+2.43.0
+

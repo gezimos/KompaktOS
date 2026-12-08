@@ -1,0 +1,44 @@
+From 7c6de818cafeb1e01751b42cd4005a8c896388a8 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 12:22:22 +0100
+Subject: [PATCH] Kompakt: the home screen stays whole while swiping up to
+ Recents
+
+FallbackSwipeHandler faded and zoomed the home activity by the raw finger position, which the animation scale does not reach: a moving dither on e-ink with gesture navigation. It stays at alpha 1 and scale 1, during the swipe and when the swipe returns home. The card menu wash, the chip shadow and the menu outline are resources in vendor/kompakt/overlay-static.
+
+Change-Id: I5adc0b172cd72d7c69ac4f5d172f7f14a9f87eb4
+---
+ .../com/android/quickstep/FallbackSwipeHandler.java    | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/FallbackSwipeHandler.java b/quickstep/src/com/android/quickstep/FallbackSwipeHandler.java
+index 77cb7271ab..6a5484662c 100644
+--- a/quickstep/src/com/android/quickstep/FallbackSwipeHandler.java
++++ b/quickstep/src/com/android/quickstep/FallbackSwipeHandler.java
+@@ -133,8 +133,9 @@ public class FallbackSwipeHandler extends
+ 
+     private void updateHomeActivityTransformDuringSwipeUp(SurfaceProperties builder,
+             RemoteAnimationTarget app, TransformParams params) {
+-        setHomeScaleAndAlpha(builder, app, mCurrentShift.value,
+-                Utilities.boundToRange(1 - mCurrentShift.value, 0, 1));
++        // Kompakt: the home screen stays whole under the finger; fading and zooming it by the
++        // swipe was a moving dither on e-ink, and the animation scale does not reach it.
++        setHomeScaleAndAlpha(builder, app, 0 /* verticalShift: scale 1 */, 1 /* alpha */);
+     }
+ 
+     private void setHomeScaleAndAlpha(SurfaceProperties builder,
+@@ -271,8 +272,9 @@ public class FallbackSwipeHandler extends
+ 
+             if (mRunningOverHome) {
+                 mHomeAlpha = new AnimatedFloat();
+-                mHomeAlpha.value = Utilities.boundToRange(1 - mCurrentShift.value, 0, 1);
+-                mVerticalShiftForScale.value = mCurrentShift.value;
++                // Kompakt: as the swipe left it, whole (see updateHomeActivityTransformDuringSwipeUp).
++                mHomeAlpha.value = 1;
++                mVerticalShiftForScale.value = 0;
+                 runActionOnRemoteHandles(remoteTargetHandle ->
+                         remoteTargetHandle.getTransformParams().setHomeBuilderProxy(
+                                 FallbackHomeAnimationFactory.this
+-- 
+2.43.0
+

@@ -80,6 +80,7 @@ PRODUCT_PACKAGES += KompaktService
 # dark-mode buttons get the light ink from this overlay instead. Unused on Vanilla.
 PRODUCT_PACKAGES += KompaktGoogleSetupWizardOverlay
 PRODUCT_PACKAGES += KompaktPermissionControllerOverlay
+PRODUCT_PACKAGES += KompaktSafetyCenterOverlay
 
 # aee_core_forwarder -- see vendor/kompakt/aee/aee_core_forwarder.c.
 PRODUCT_PACKAGES += aee_core_forwarder

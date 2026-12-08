@@ -1,0 +1,11 @@
+// Safety Center (Settings, Security & privacy) in two inks: the shield, the status icons and the
+// buttons were green, yellow and red, greys on e-ink. Its colours are in their own overlayable,
+// SafetyCenterStyles, which KompaktPermissionControllerOverlay does not reach.
+runtime_resource_overlay {
+    name: "KompaktSafetyCenterOverlay",
+    product_specific: true,
+    sdk_version: "current",
+    // The target defines these colours in values-v33/-v34, and an overlay value only wins when its
+    // config is as specific. At min SDK 36 aapt2 strips the v36 qualifier and the target's won.
+    min_sdk_version: "33",
+}

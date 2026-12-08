@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 14:00:00 +0200
+Subject: [PATCH] Kompakt: screenshots are not dimmed or faded
+
+Capture more tinted the frozen screen 30% black for the whole scroll
+capture; the preview's dismissal faded it through a spring by its travel;
+the long screenshot editor washed the cropped-out area at alpha 128. All
+three were part alpha on e-ink. No tint, the dismissal ends in one frame
+when animations are off, and the cropped-out area is the solid surface.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ui/ScreenshotAnimationController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ui/ScreenshotAnimationController.kt
+index 95ee54f..2dc77b0 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ui/ScreenshotAnimationController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ui/ScreenshotAnimationController.kt
+@@ -20,9 +20,6 @@ import android.animation.Animator
+ import android.animation.AnimatorSet
+ import android.animation.ObjectAnimator
+ import android.animation.ValueAnimator
+-import android.content.res.ColorStateList
+-import android.graphics.BlendMode
+-import android.graphics.Color
+ import android.graphics.Matrix
+ import android.graphics.PointF
+ import android.graphics.Rect
+@@ -203,19 +200,12 @@ class ScreenshotAnimationController(
+     }
+ 
+     fun fadeForLongScreenshotTransition() {
+-        scrollingScrim.imageTintBlendMode = BlendMode.SRC_ATOP
+-        val anim = ValueAnimator.ofFloat(0f, .3f)
+-        anim.addUpdateListener {
+-            scrollingScrim.setImageTintList(
+-                ColorStateList.valueOf(Color.argb(it.animatedValue as Float, 0f, 0f, 0f))
+-            )
+-        }
++        // Kompakt: the frozen screen is not dimmed while Capture more scrolls. It was tinted 30%
++        // black for the whole capture, a grey dither over the screen on e-ink.
+         for (view in fadeUI) {
+             view.alpha = 0f
+         }
+         screenshotPreview.alpha = 0f
+-        anim.setDuration(200)
+-        anim.start()
+     }
+ 
+     fun restoreUI() {
+@@ -238,6 +228,13 @@ class ScreenshotAnimationController(
+     fun startDismissal(requestedVelocity: Float?, onEnd: () -> Unit) {
+         dismissalSpring?.cancel()
+         animator?.cancel()
++        // Kompakt: with animations off the preview goes in one frame; the spring faded it by
++        // its travel, part alpha on e-ink.
++        if (!ValueAnimator.areAnimatorsEnabled()) {
++            view.alpha = 0f
++            onEnd.invoke()
++            return
++        }
+         val velocity = getAdjustedVelocity(requestedVelocity)
+ 
+         val maxDistanceFadeout =
+diff --git a/packages/SystemUI/res/layout/long_screenshot.xml b/packages/SystemUI/res/layout/long_screenshot.xml
+index 87433be..ac8c5c9 100644
+--- a/packages/SystemUI/res/layout/long_screenshot.xml
++++ b/packages/SystemUI/res/layout/long_screenshot.xml
+@@ -116,7 +116,7 @@
+         app:handleThickness="@dimen/screenshot_crop_handle_thickness"
+         app:handleColor="@androidprv:color/materialColorSecondary"
+         app:scrimColor="@androidprv:color/materialColorSurfaceContainer"
+-        app:scrimAlpha="128"
++        app:scrimAlpha="255"
+         app:containerBackgroundColor="@androidprv:color/materialColorSurfaceContainer"
+         tools:background="?android:colorBackground"
+         tools:minHeight="100dp"
+@@ -133,7 +133,7 @@
+         app:handleThickness="@dimen/screenshot_crop_handle_thickness"
+         app:handleColor="@androidprv:color/materialColorSecondary"
+         app:scrimColor="@androidprv:color/materialColorSurfaceContainer"
+-        app:scrimAlpha="128"
++        app:scrimAlpha="255"
+         app:borderThickness="4dp"
+         app:borderColor="@androidprv:color/materialColorSurfaceBright" />
+ 
+-- 
+2.43.0
+

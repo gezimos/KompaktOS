@@ -27,6 +27,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Drawn by this app: the clock, the date, the next two calendar events and the newest
@@ -274,31 +277,56 @@ object Aod2Screen : SleepScreen {
     /** The next [EVENTS] that have not ended, from the calendars shown in the calendar app. */
     private fun events(c: Context, now: Long): List<Event> {
         if (!calendarAllowed(c)) return emptyList()
-        val out = ArrayList<Event>()
-        try {
-            CalendarContract.Instances.query(c.contentResolver,
-                arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
-                    CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
-                    CalendarContract.Instances.VISIBLE),
-                now - DateUtils.DAY_IN_MILLIS, now + 30 * DateUtils.DAY_IN_MILLIS)?.use { cur ->
-                val rows = ArrayList<Triple<String, Long, Pair<Long, Boolean>>>()
-                while (cur.moveToNext()) {
-                    if (cur.getInt(4) == 0) continue
-                    val allDay = cur.getInt(3) != 0
-                    // All-day events are stored in UTC days: move them to the local day.
-                    val begin = if (allDay) localDay(cur.getLong(1)) else cur.getLong(1)
-                    val end = if (allDay) localDay(cur.getLong(2)) else cur.getLong(2)
-                    if (end <= now) continue
-                    rows.add(Triple(cur.getString(0) ?: "", begin, end to allDay))
-                }
-                rows.sortedBy { it.second }.take(EVENTS).forEach { (t, begin, rest) ->
-                    out.add(Event(t.ifEmpty { "(No title)" }, whenText(c, now, begin, rest.first, rest.second)))
-                }
-            }
-        } catch (e: RuntimeException) {
-            // no calendar provider
+        // Before the first unlock the calendar is locked: the events read last stand in.
+        val rows = if (Screens.unlocked(c)) readCalendar(c, now)?.also { saveRows(c, it) } else savedRows(c)
+        return rows.orEmpty().filter { it.end > now }.take(EVENTS).map {
+            Event(it.title.ifEmpty { "(No title)" }, whenText(c, now, it.begin, it.end, it.allDay))
         }
-        return out
+    }
+
+    private class Row(val title: String, val begin: Long, val end: Long, val allDay: Boolean)
+
+    /** Not yet ended, soonest first; null without a calendar provider. */
+    private fun readCalendar(c: Context, now: Long): List<Row>? = try {
+        val rows = ArrayList<Row>()
+        CalendarContract.Instances.query(c.contentResolver,
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
+                CalendarContract.Instances.VISIBLE),
+            now - DateUtils.DAY_IN_MILLIS, now + 30 * DateUtils.DAY_IN_MILLIS)?.use { cur ->
+            while (cur.moveToNext()) {
+                if (cur.getInt(4) == 0) continue
+                val allDay = cur.getInt(3) != 0
+                // All-day events are stored in UTC days: move them to the local day.
+                val begin = if (allDay) localDay(cur.getLong(1)) else cur.getLong(1)
+                val end = if (allDay) localDay(cur.getLong(2)) else cur.getLong(2)
+                if (end <= now) continue
+                rows.add(Row(cur.getString(0) ?: "", begin, end, allDay))
+            }
+        }
+        rows.sortedBy { it.begin }
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /** Enough to fill the screen while events end before the unlock. */
+    private const val SAVED_ROWS = 10
+    private const val KEY_SAVED_ROWS = "calendar_last_events"
+
+    private fun saveRows(c: Context, rows: List<Row>) {
+        val a = JSONArray()
+        for (r in rows.take(SAVED_ROWS)) {
+            a.put(JSONObject().put("t", r.title).put("b", r.begin).put("e", r.end).put("a", r.allDay))
+        }
+        Screens.prefs(c).edit().putString(KEY_SAVED_ROWS, a.toString()).apply()
+    }
+
+    private fun savedRows(c: Context): List<Row> = try {
+        val a = JSONArray(Screens.prefs(c).getString(KEY_SAVED_ROWS, null) ?: "[]")
+        (0 until a.length()).map { a.getJSONObject(it) }
+            .map { Row(it.getString("t"), it.getLong("b"), it.getLong("e"), it.getBoolean("a")) }
+    } catch (e: JSONException) {
+        emptyList()
     }
 
     private fun localDay(utcMidnight: Long): Long {

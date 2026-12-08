@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kompakt: the app chip's menu over a card. With no wash under it, it needs its own
+     edge, like the chip (kompakt_app_chip_bg). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/materialColorSurfaceBright"/>
+    <stroke android:width="2dp" android:color="@color/kompakt_task_outline"/>
+    <corners android:radius="@dimen/task_menu_corner_radius"/>
+</shape>
