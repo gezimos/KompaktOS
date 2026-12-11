@@ -35,6 +35,12 @@ interface SleepScreen {
     /** The "Update" row of the first tab: how often this kind changes. Null hides the row. */
     fun update(c: Context): Option.Value? = null
 
+    /**
+     * Shows the time, events and notifications: drawn before the first unlock (from what device
+     * storage holds), again on every unlock, and when a notification it could show changes.
+     */
+    val live: Boolean get() = false
+
     /** Whether Fit and Fill apply: true for kinds that show photos ([Screens.fill]). */
     val sized: Boolean get() = false
 
@@ -55,6 +61,10 @@ sealed class Option {
     /** A row that opens a list to pick one of: Update, On unlock. */
     class Value(val title: String, val note: String?, val icon: Int = 0, val choices: List<String>,
                 val selected: Int, val onChosen: (SettingsHost, Int) -> Unit) : Option()
+
+    /** A row whose number is set on a slider in a sheet: Text weight. */
+    class Slider(val title: String, val note: String?, val icon: Int = 0, val min: Int, val max: Int,
+                 val step: Int, val value: Int, val onSet: (SettingsHost, Int) -> Unit) : Option()
 
     /** A row with a switch. */
     class Toggle(val title: String, val note: String?, val icon: Int = 0, val on: Boolean,

@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.kompakt.sleep.screens.Aod2Screen
 import com.kompakt.sleep.screens.CoverScreen
 import com.kompakt.sleep.screens.PictureScreen
 import java.util.concurrent.Executors
@@ -60,7 +59,7 @@ object Updater {
         onWorker(Unit, {
             if (SleepScreenApi.selected(c)) {
                 val screen = Screens.active(c)
-                if (screen.onUnlock(c) || screen === Aod2Screen) update(c)
+                if (screen.onUnlock(c) || screen.live) update(c)
             }
             // A cover written while nothing watched it, or a file chosen in place of KOReader's.
             checkCover(c)
@@ -119,9 +118,9 @@ object Updater {
         }
         val now = System.currentTimeMillis()
         val screen = Screens.active(c)
-        // Before the first unlock only the clock can be drawn (photos are locked): the rest keep the
+        // Before the first unlock only the clocks can be drawn (photos are locked): the rest keep the
         // picture KompaktOS put back, and BOOT_COMPLETED draws them after the unlock.
-        if (screen !== Aod2Screen && !Screens.unlocked(c)) return false
+        if (!screen.live && !Screens.unlocked(c)) return false
         val picture = screen.draw(c, now)
         // Nothing of its own (no pictures, no cover): Static shows in its place.
         val sent = if (picture != null) SleepScreenApi.push(c, picture) else SleepScreenApi.clear(c)

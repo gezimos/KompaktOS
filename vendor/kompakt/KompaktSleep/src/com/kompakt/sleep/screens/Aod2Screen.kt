@@ -40,6 +40,7 @@ object Aod2Screen : SleepScreen {
     override val title = "Kompakt AOD"
     override val description = "Clock, weather, events and notifications"
     override val dynamic = true
+    override val live = true
 
     private const val KEY_MINUTES = "aod2_minutes"
     private const val KEY_CLOCK = "aod2_clock"
@@ -123,13 +124,7 @@ object Aod2Screen : SleepScreen {
         val shown = if (show(c, KEY_NOTIFICATIONS)) Notifications.top(c, NOTIFICATIONS) else emptyList()
 
         // The lock screen's small clock, in its face's axes; always small.
-        val axes = clockAxes(SleepScreenApi.state(c).clockFace)
-        val clockPaint = paint(CLOCK_SMALL, false).apply {
-            typeface = clockTypeface(axes.getValue("wght"))
-            fontVariationSettings = axes.entries.joinToString(", ") { "'${it.key}' ${it.value.toInt()}" }
-            // Proportional digits, as DigitalClockTextView draws them.
-            fontFeatureSettings = "pnum"
-        }
+        val clockPaint = clockPaint(c, CLOCK_SMALL, ink)
         val date = Date(now)
         val h24 = DateFormat.is24HourFormat(c)
         // Without the clock the date takes its place at the top.
@@ -174,6 +169,25 @@ object Aod2Screen : SleepScreen {
             row += rowH
         }
         return bitmap
+    }
+
+    /**
+     * The lock screen's clock face at [size]: its font, its axes and proportional digits. Polaroid
+     * shares it, [wider] times as wide (the axis tops out at 151) and [bolder] heavier.
+     */
+    internal fun clockPaint(c: Context, size: Float, ink: Int, wider: Float = 1f, bolder: Float = 0f): TextPaint {
+        val axes = clockAxes(SleepScreenApi.state(c).clockFace).toMutableMap()
+        if (wider != 1f) axes["wdth"] = (axes.getValue("wdth") * wider).coerceAtMost(151f)
+        if (bolder != 0f) axes["wght"] = (axes.getValue("wght") + bolder).coerceAtMost(1000f)
+        return TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = size
+            textAlign = Paint.Align.LEFT
+            typeface = clockTypeface(axes.getValue("wght"))
+            fontVariationSettings = axes.entries.joinToString(", ") { "'${it.key}' ${it.value.toInt()}" }
+            // Proportional digits, as DigitalClockTextView draws them.
+            fontFeatureSettings = "pnum"
+        }
     }
 
     /** On the clock: the start of the next step, so the time is right when it is painted. */
@@ -272,10 +286,10 @@ object Aod2Screen : SleepScreen {
 
     // ------------------------------------------------------------------ events
 
-    private class Event(val title: String, val time: String)
+    internal class Event(val title: String, val time: String)
 
     /** The next [EVENTS] that have not ended, from the calendars shown in the calendar app. */
-    private fun events(c: Context, now: Long): List<Event> {
+    internal fun events(c: Context, now: Long): List<Event> {
         if (!calendarAllowed(c)) return emptyList()
         // Before the first unlock the calendar is locked: the events read last stand in.
         val rows = if (Screens.unlocked(c)) readCalendar(c, now)?.also { saveRows(c, it) } else savedRows(c)

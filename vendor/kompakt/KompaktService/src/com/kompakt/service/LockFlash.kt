@@ -4,7 +4,7 @@ package com.kompakt.service
 object LockFlash {
     private const val DEGHOST = "/sys/module/meink_hal/parameters/deghost_every"
 
-    /** Module parameters reset at every boot, so BootReceiver calls this. */
+    /** From boot (EinkBoot), and again after the first unlock. */
     fun apply() {
         if (!Sysfs.writable(DEGHOST)) return
         Sysfs.onIo { Sysfs.putBlocking(DEGHOST, "1\n") }

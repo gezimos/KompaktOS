@@ -262,12 +262,16 @@ class BootReceiver : BroadcastReceiver() {
                 Intent(context, com.kompakt.service.link.LinkService::class.java))
             return
         }
-        // Kompakt: before the first unlock only the sleep screen, from device storage; the rest waits for BOOT_COMPLETED.
+        // Kompakt: before the first unlock only the sleep screen and the e-ink settings, from device storage; the rest waits for BOOT_COMPLETED.
         if (intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
             // Kompakt: the modem follows the switch from the lock screen, not from the first unlock.
             context.startService(Intent(context, ModemGateService::class.java))
             val done = goAsync()
-            Sysfs.onIo { try { SleepImage.restore(context) } finally { done.finish() } }
+            val left = java.util.concurrent.atomic.AtomicInteger(2)
+            fun finish() { if (left.decrementAndGet() == 0) done.finish() }
+            Sysfs.onIo { try { SleepImage.restore(context) } finally { finish() } }
+            // The e-ink settings too, from their copy in device storage.
+            thread(name = "EinkBoot") { try { EinkBoot.apply(context) } finally { finish() } }
             return
         }
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -297,6 +301,8 @@ class BootReceiver : BroadcastReceiver() {
         Sysfs.onIo { SleepImage.restore(context) }
         // The clearing flash at every lock is a meink_hal module parameter, reset at boot.
         LockFlash.apply()
+        // The copy the next restart applies before the unlock.
+        EinkBoot.save(context)
         UnlockRefresh.sync(context)
         // The LEDs start off; the lock screen's warm flashlight shortcut reads this.
         Sysfs.onIo { Torch.publish(context) }

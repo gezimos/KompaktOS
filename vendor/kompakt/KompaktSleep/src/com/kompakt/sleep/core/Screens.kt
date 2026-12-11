@@ -7,6 +7,7 @@ import com.kompakt.sleep.screens.Aod2Screen
 import com.kompakt.sleep.screens.AodScreen
 import com.kompakt.sleep.screens.CarouselScreen
 import com.kompakt.sleep.screens.PictureScreen
+import com.kompakt.sleep.screens.PolaroidScreen
 
 /**
  * Static, the picture underneath, and the Dynamic kinds on top of it. The AOD switch turns Dynamic
@@ -21,6 +22,7 @@ object Screens {
     val dynamics: List<SleepScreen> = listOf(
         AodScreen,
         Aod2Screen,
+        PolaroidScreen,
         CarouselScreen,
     )
 

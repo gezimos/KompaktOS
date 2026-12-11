@@ -9,4 +9,9 @@
     <!-- The MTK sensor took 211 ms to give its first reading; the default 250 ms leaves
          too little margin before the wake goes ahead unchecked. -->
     <integer name="config_proximityCheckTimeout">500</integer>
+    <!-- Kompakt: LiveDisplay off. Its default Auto mode warmed white to 255/226/200
+         after sunset, through the display colour matrix (not in screenshots), and the
+         e-ink dither turned that grey into dots over every white area. -->
+    <integer name="config_defaultLiveDisplayMode">0</integer>
+    <bool name="config_enableLiveDisplay">false</bool>
 </resources>

@@ -66,14 +66,14 @@ the boot and vendor images from
   three notifications. The clock takes the lock screen clock's face, font
   weight and size, and messages show as the lock screen shows them: hidden
   where the lock screen hides them. Kompakt Sleep (`Aod2Screen.kt`).
-- **Any app can draw the sleep screen.** Apps that ask for
+- **Any app can make the sleep screen.** Apps that ask for
   `com.kompakt.permission.SET_SLEEP_SCREEN` are listed under Kompakt app,
   Display, Sleep screen; the one picked writes its picture to
   `content://com.kompakt.sleepscreen/image`, and it is painted at once on the
   sleeping panel. Kompakt Sleep is the sleep app until another is picked.
   `vendor/kompakt/KompaktService` (`SleepScreenProvider.kt`, `SleepImage.kt`).
 - **The always-on display is a sleep screen.** While dozing the display is
-  off, never in DOZE: each update of the always-on display is drawn into a
+  off, never in DOZE: each update of the always-on display is turned into a
   picture and painted on the sleeping panel by the e-ink driver, and the
   display goes off only once the first picture is there. Needs vendor 344 or
   later. `patches/kompakt/frameworks_base/0168`.
@@ -93,6 +93,19 @@ the boot and vendor images from
   boot kept its old clock until then. Its clock now starts at boot; weather
   and events show the last ones read until the unlock. Kompakt Sleep 51,
   Kompakt app 446.
+- **Polaroid, a new dynamic sleep screen.** One picture of your own in a
+  white frame: the date and the battery above it; the clock and the next event
+  under it; below a dashed line, the newest notification (no line without
+  one). The text is in the system font and the clock in the lock screen clock.
+  Its Prefs: the picture, its shape (4:5 or 3:4), an outline, calendar,
+  notifications, the text size (Normal or Large) and a weight slider for all
+  text and the clock. Idea by eckelhesten (https://github.com/eckelhesten).
+  Kompakt Sleep 68 (`PolaroidScreen.kt`).
+- **The Settings tabs inside Dynamic and E-reader are now Prefs**, so they
+  are not mistaken for the Settings tab at the bottom. Kompakt Sleep 67
+  (`MainActivity.kt`).
+- **The Sleep screen app stays upright.** It no longer turns with
+  auto-rotate. Kompakt Sleep 68 (`AndroidManifest.xml`).
 - **The lock screen and always-on display are no longer white in dark mode
   after an update.** Builds before the paper wallpaper stored a plain white
   picture as the wallpaper, and an update keeps a stored wallpaper. A wallpaper
@@ -104,7 +117,7 @@ the boot and vendor images from
 
 - **E-reader mode: a reading app's page stays when the phone locks.** While a
   reading app is in front, the Kompakt app tells the e-ink driver to keep the
-  page on the glass at the power-down, and the sleep screen is not drawn over
+  page on the glass at the power-down, and the sleep screen does not cover
   it. `patches/kompakt/frameworks_base/0169`, `vendor/kompakt/KompaktService`.
 - **Locked in KOReader, the volume keys turn the page.** With the display off
   Android delivers no keys to apps. While E-reader mode keeps the page of an
@@ -137,15 +150,20 @@ the boot and vendor images from
 
 ### E-ink
 
+- **Your e-ink settings apply from the restart, not from the first unlock.**
+  They were kept in storage that opens only with the PIN, so the lock screen
+  and the PIN pad ran the default speed and the lock and wake clears were
+  mostly skipped until you unlocked. A copy kept outside it is applied as
+  the phone starts. Kompakt app 447 (`EinkBoot.kt`).
 - **No black frame when the screen turns off.** Android hides the app as it
   asks for screen-off, 100 to 260 ms before the panel blanks, and the frame
   composed in between is black: the panel painted it, and E-reader mode kept
   it as the page. Frames are now held from that request until the power-down.
   `patches/kompakt/frameworks_base/0170`, with vendor 351 or later.
 - **Force black & white per app.** Apps with grey text and pastel fills, such
-  as Signal or WhatsApp, can be drawn in pure black and white: pale colours
+  as Signal or WhatsApp, can be shown in pure black and white: pale colours
   become white, every other colour black, and text and icons are always full
-  black (white in a dark theme). Chat bubbles and cards drawn from images
+  black (white in a dark theme). Chat bubbles and cards made from images
   follow the same rule. Photos keep their greys with more contrast: the
   lightest and darkest 15 % become white and black. Turn on Force
   black & white per app in the Kompakt app, next to Invert colours.
@@ -156,6 +174,12 @@ the boot and vendor images from
   reading apps on their default Text. Each app is in one tab, both
   alphabetical, and an app moves when its sheet closes.
   `vendor/kompakt/KompaktService`.
+- **No grey dots over white after sunset.** LineageOS's LiveDisplay defaulted
+  to Automatic and warmed the screen to 4800 K at night, through the display
+  colour matrix, which screenshots leave out. White reached the panel as a warm
+  grey, and dithering turned that grey into dots. LiveDisplay now defaults to
+  Off, and its page is no longer listed in Settings → Display.
+  `vendor/kompakt/overlay/lineage-sdk`, `patches/kompakt/packages_apps_LineageParts/0007`.
 
 ### Front light
 
@@ -165,7 +189,7 @@ the boot and vendor images from
   up, and − and + beside the number for one step at a time. Every number on
   the page and in the sheet is Android's brightness number, 1 to 255, Off for
   1; the percent of full light is gone. The brightness slider keeps
-  teaching the curve as before, and the info sheet now draws the curve as a
+  teaching the curve as before, and the info sheet now shows the curve as a
   graph, lux along the bottom and the light up the side. Kompakt app 442.
 - **Every brightness number is a step of light.** The kernel turned numbers
   2 to 10 into light the LED cannot show, so the bottom of the scale did
@@ -245,7 +269,7 @@ the boot and vendor images from
 ### Speed
 
 - **The splash screen is back, with a smaller icon.** In 1.3 the screen you
-  were on stayed until the app had drawn, so a slow app showed nothing after
+  were on stayed until the app was ready, so a slow app showed nothing after
   the tap. The page with the app's icon now appears straight away again, as
   in 1.2, and the icon is half its old size: less ink, less ghosting.
   `patches/kompakt/frameworks_base/0164`.
@@ -284,10 +308,14 @@ the boot and vendor images from
 - **The frame rate cap no longer wakes apps 60 times a second.** Below 60 fps,
   an app still woke on every display tick to read touch and skip the frame.
   Touch is now read as it arrives, and an app wakes only for the frames it
-  draws. By Jackson Goode. `patches/kompakt/frameworks_base/0130`.
+  shows. By Jackson Goode. `patches/kompakt/frameworks_base/0130`.
 
 ### Stability
 
+- **A notification no longer sticks over the screen when you pull the shade as
+  it pops up.** The pop-up stayed where it was, over whatever app was open,
+  and taps and swipes went through it to the app, until that app sent another
+  notification. `patches/kompakt/frameworks_base/0186`.
 - **The Phh settings app no longer crashes when an input device disconnects
   as it connects.** A Bluetooth keyboard or headset that dropped before the
   app had looked at it crashed the app. `patches/kompakt/treble_app/0007`.
@@ -341,6 +369,15 @@ the boot and vendor images from
   that stays solid while scanning. These colours sit in a second overlayable
   list of the permission controller, which the existing overlay cannot reach.
   `vendor/kompakt/KompaktSafetyCenterOverlay`.
+- **The Kompakt app has a row on the Settings home page**, after Display and
+  Wallpaper, with the app's ring-and-dot mark and "E-ink, sleep screen,
+  SpeedGuard" under its name. A tap opens the app, and Back returns to
+  Settings. Kompakt app 448 (`AndroidManifest.xml`, `res/values/strings.xml`).
+- **The Kompakt app stays upright.** It no longer turns with auto-rotate.
+  Kompakt app 447 (`AndroidManifest.xml`).
+- **Switch SIM 2 mode is only its dialog, over Settings.** In light mode a
+  blank page with a black Kompakt title bar opened behind it: its theme was
+  defined for dark mode only. Kompakt app 447 (`res/values/themes.xml`).
 
 ### Launchers
 

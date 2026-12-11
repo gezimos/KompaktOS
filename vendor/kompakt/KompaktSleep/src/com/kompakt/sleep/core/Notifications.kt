@@ -9,9 +9,8 @@ import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.kompakt.sleep.screens.Aod2Screen
 
-/** The notifications Kompakt AOD shows, read through a notification listener the user allows. */
+/** The notifications Kompakt AOD and Polaroid show, read through a notification listener the user allows. */
 object Notifications {
     class Shown(val title: String, val text: String, val icon: Drawable?)
 
@@ -112,7 +111,7 @@ object Notifications {
             listener = this
             last = signature(this)
             // Connected late after a restart: the picture drawn without the notifications is drawn again.
-            if (Screens.active(this) == Aod2Screen) Updater.run(applicationContext)
+            if (Screens.active(this).live) Updater.run(applicationContext)
         }
 
         override fun onListenerDisconnected() {
@@ -124,7 +123,7 @@ object Notifications {
             val now = signature(this)
             if (now == last) return
             last = now
-            if (Screens.active(this) == Aod2Screen) Updater.run(applicationContext)
+            if (Screens.active(this).live) Updater.run(applicationContext)
         }
 
         override fun onNotificationPosted(sbn: StatusBarNotification) = changed()

@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:20:00 +0100
+Subject: [PATCH] Kompakt: a heads-up pulled into the shade does not stay on
+ screen
+
+A pull on the shade as a heads-up appeared unpins it, and the disappear
+event this queues marks the row as animating away. The heads-up is only
+unpinned, not removed, so generateHeadsUpAnimationEvents skips the event
+as an unexpected state, and nothing clears the mark: it is cleared only
+when a stack animation ends, and with animations off none runs. The row
+stayed on screen over the closed shade, outside the touch area, until
+the app posted again (Signal, 2026-12-11). A skipped disappear clears
+the row's mark, and the stack's when no row is still animating away.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+index 97a6997..60d3f62 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+@@ -3695,6 +3695,7 @@ public class NotificationStackScrollLayout
+     }
+ 
+     private void generateHeadsUpAnimationEvents() {
++        boolean skippedDisappear = false;
+         for (HeadsUpAnimationEvent headsUpEvent : mHeadsUpChangeAnimations.values()) {
+             ExpandableNotificationRow row = headsUpEvent.getRow();
+             boolean isHeadsUp = headsUpEvent.isHeadsUpAppearance();
+@@ -3702,6 +3703,13 @@ public class NotificationStackScrollLayout
+                 // For cases where we have a heads up showing and appearing again we shouldn't
+                 // do the animations at all.
+                 logHunSkippedForUnexpectedState(row, isHeadsUp, row.isHeadsUp());
++                // Kompakt: no animation will end to clear what generateHeadsUpAnimation set. A
++                // pull on the shade as a heads-up appeared left it drawn over the closed shade,
++                // past its touch area, until the app posted again.
++                if (!isHeadsUp) {
++                    row.setHeadsUpAnimatingAway(false);
++                    skippedDisappear = true;
++                }
+                 continue;
+             }
+             int type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_OTHER;
+@@ -3771,10 +3779,24 @@ public class NotificationStackScrollLayout
+             }
+             logHunAnimationEventAdded(row, type);
+         }
++        if (skippedDisappear && SceneContainerFlag.isEnabled() && !anyRowHeadsUpAnimatingAway()) {
++            setHeadsUpAnimatingAway(false);
++        }
+         mHeadsUpChangeAnimations.clear();
+         mAddedHeadsUpChildren.clear();
+     }
+ 
++    /** Kompakt: whether any row still runs its heads-up disappear animation. */
++    private boolean anyRowHeadsUpAnimatingAway() {
++        for (int i = 0; i < getChildCount(); i++) {
++            if (getChildAt(i) instanceof ExpandableNotificationRow row
++                    && row.isHeadsUpAnimatingAway()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private void generateGroupExpansionEvent() {
+         // Generate a group expansion/collapsing event if there is such a group at all
+         if (mExpandedGroupView != null) {
+--
+2.43.0
+

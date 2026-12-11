@@ -51,39 +51,49 @@ object Prefs {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("fast_steps", Eink.STOCK_FAST)
             .takeIf { Eink.FAST_STEPS.contains(it) } ?: Eink.STOCK_FAST
 
-    fun setFastSteps(c: Context, v: Int) =
+    fun setFastSteps(c: Context, v: Int) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("fast_steps", v).apply()
+        EinkBoot.save(c)
+    }
 
     /** Pushes per change in Text and Quality, a key of Eink.TEXT_STEPS. */
     fun textSteps(c: Context): Int =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("text_steps", Eink.STOCK_TEXT)
             .takeIf { Eink.TEXT_STEPS.containsKey(it) } ?: Eink.STOCK_TEXT
 
-    fun setTextSteps(c: Context, v: Int) =
+    fun setTextSteps(c: Context, v: Int) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("text_steps", v).apply()
+        EinkBoot.save(c)
+    }
 
     /** Small updates between full refreshes, one of Eink.CLEAN_STEPS. */
     fun cleanEvery(c: Context): Int =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("clean_every", Eink.CLEAN_STOCK)
             .takeIf { Eink.CLEAN_STEPS.contains(it) } ?: Eink.CLEAN_STOCK
 
-    fun setCleanEvery(c: Context, v: Int) =
+    fun setCleanEvery(c: Context, v: Int) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("clean_every", v).apply()
+        EinkBoot.save(c)
+    }
 
     /** The dither pattern, see Eink.PATTERNS. */
     fun pattern(c: Context): Int =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("dither_pattern", Eink.STOCK_PATTERN)
             .takeIf { Eink.PATTERNS.containsKey(it) } ?: Eink.STOCK_PATTERN
 
-    fun setPattern(c: Context, v: Int) =
+    fun setPattern(c: Context, v: Int) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("dither_pattern", v).apply()
+        EinkBoot.save(c)
+    }
 
     /** How far the dithers' greys are lifted, see Eink.LIGHTS. */
     fun ditherLight(c: Context): Int =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("dither_light", Eink.STOCK_LIGHT)
 
-    fun setDitherLight(c: Context, v: Int) =
+    fun setDitherLight(c: Context, v: Int) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("dither_light", v).apply()
+        EinkBoot.save(c)
+    }
 
     private fun patternKey(pkg: String) = "app_pattern_" + pkg
 
@@ -146,8 +156,10 @@ object Prefs {
     fun setPerAppEnabled(c: Context, v: Boolean) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("per_app", v).apply()
 
-    fun setMode(c: Context, v: String) =
+    fun setMode(c: Context, v: String) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, v).apply()
+        EinkBoot.save(c)
+    }
 
     /* The SIM/eSIM mux, remembered locally. */
     fun card(c: Context): String? =

@@ -68,9 +68,9 @@ class MainActivity : Activity(), SettingsHost {
     private val tabLabels = ArrayList<TextView>()
     private var tab = TAB_STATIC
     private var onImages: ((List<String>) -> Unit)? = null
-    /** Which of the Dynamic tab's own tabs is open: 0 Screen, 1 Settings, 2 Preview. */
+    /** Which of the Dynamic tab's own tabs is open: 0 Screen, 1 Prefs, 2 Preview. */
     private var dynamicSub = 0
-    /** Which of the E-reader tab's own tabs is open: 0 Apps, 1 Settings. */
+    /** Which of the E-reader tab's own tabs is open: 0 Apps, 1 Prefs. */
     private var ereaderSub = 0
     private val readersLock = Any()
     /** The Dynamic preview, built off the main thread, and the choice it is for. */
@@ -272,7 +272,7 @@ class MainActivity : Activity(), SettingsHost {
         val apps = SleepScreenApi.apps(this)
         // The tabs lead the page and stay above it.
         if (apps != null) {
-            pinned = kit.underlineTabs(listOf("Screen", "Settings", "Preview"), dynamicSub) { picked ->
+            pinned = kit.underlineTabs(listOf("Screen", "Prefs", "Preview"), dynamicSub) { picked ->
                 dynamicSub = picked
                 select(tab)
             }
@@ -282,7 +282,7 @@ class MainActivity : Activity(), SettingsHost {
             kit.textSheet("Dynamic", listOf(
                 "A sleep screen that updates while the phone sleeps: Android's own AOD, Kompakt AOD " +
                     "(clock, weather, events, notifications), a Carousel of pictures, or a book cover.",
-                "Screen is where you choose one, Settings holds its options. The switch and the " +
+                "Screen is where you choose one, Prefs holds its options. The switch and the " +
                     "Schedule are in the Settings tab at the bottom.",
                 "On, the phone shows the chosen screen while it sleeps; off, or when a mode or battery " +
                     "saver keeps the screen dark, it shows the Static picture instead.",
@@ -338,7 +338,7 @@ class MainActivity : Activity(), SettingsHost {
         }
     }
 
-    /** Settings tab: the chosen mode's own rows. */
+    /** Prefs tab: the chosen mode's own rows. */
     private fun dynamicSettings(page: LinearLayout) {
         val choice = Screens.dynamicChoice(this)
         val other = choice.takeIf { it.startsWith(Screens.APP) }?.removePrefix(Screens.APP)
@@ -444,7 +444,7 @@ class MainActivity : Activity(), SettingsHost {
         // KompaktKoreader turns the page with the volume keys while locked; it declares the receiver the
         // Kompakt app sends those keys to. Its Settings switch and its Apps row set the same entry.
         val fork = koreaderFork()
-        pinned = kit.underlineTabs(listOf("Apps", "Settings"), ereaderSub) { picked ->
+        pinned = kit.underlineTabs(listOf("Apps", "Prefs"), ereaderSub) { picked ->
             ereaderSub = picked
             select(tab)
         }
@@ -483,7 +483,7 @@ class MainActivity : Activity(), SettingsHost {
         }
     }
 
-    /** Settings tab: Book cover, then Read while phone is locked (the Kompakt build of KOReader). */
+    /** Prefs tab: Book cover, then Read while phone is locked (the Kompakt build of KOReader). */
     private fun readerSettings(page: LinearLayout, readers: List<String>, fork: String?) {
         // Book cover: only once KOReader keeps its page, which is when it applies.
         val cover = Cover.KOREADER.any { it in readers }
@@ -671,6 +671,9 @@ class MainActivity : Activity(), SettingsHost {
             kit.sheet(o.title, o.choices, o.selected) { picked -> o.onChosen(host, picked) }
         }
         is Option.Toggle -> kit.switchRow(o.title, o.on, o.note, o.icon) { on -> o.onChange(host, on) }
+        is Option.Slider -> kit.valueRow(o.title, o.value.toString(), o.note, o.icon) {
+            kit.sliderSheet(o.title, o.min, o.max, o.step, o.value) { v -> o.onSet(host, v) }
+        }
     }
 
     // ------------------------------------------------------------ SettingsHost

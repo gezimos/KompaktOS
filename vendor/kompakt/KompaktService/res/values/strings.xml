@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kompakt</string>
+    <!-- Under the Kompakt row on the Settings home page. -->
+    <string name="settings_row_summary">E-ink, sleep screen, SpeedGuard</string>
     <string name="tile_eink">E-ink</string>
     <string name="tile_eink_fast">E-ink: Fast</string>
     <string name="tile_eink_soft">E-ink: Fast, soft</string>

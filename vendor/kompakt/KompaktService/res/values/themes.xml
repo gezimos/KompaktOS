@@ -8,4 +8,16 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">#ffffffff</item>
     </style>
+
+    <!-- SIM 2 mode: only its dialog, over Settings. No window of its own, no title bar, no
+         animation. Was defined for night only, so in light mode the screen fell back to a
+         default theme with a dark title bar behind the dialog. -->
+    <style name="Theme.SimMode" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

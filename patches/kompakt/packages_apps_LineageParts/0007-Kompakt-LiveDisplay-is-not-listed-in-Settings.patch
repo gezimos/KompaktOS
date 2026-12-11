@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <25499045+gezimos@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 21:30:00 +0100
+Subject: [PATCH] Kompakt: LiveDisplay is not listed in Settings
+
+On e-ink its colour temperature only turns white grey, which the dither
+shows as dots. The page stays reachable by its own action; LiveDisplay
+defaults to off (vendor/kompakt overlay).
+---
+ AndroidManifest.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -112,8 +112,8 @@
+             android:name=".livedisplay.LiveDisplaySettings"
+             android:exported="true"
+             android:label="@*lineageos.platform:string/live_display_title"
+             android:targetActivity="PartsActivity">
++            <!-- Kompakt: not listed in Settings. Colour temperature only greys white on e-ink. -->
+             <intent-filter>
+-                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                 <action android:name="org.lineageos.lineageparts.LIVEDISPLAY_SETTINGS" />
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+--
+2.43.0
+

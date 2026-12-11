@@ -9,6 +9,4 @@
         <item name="android:statusBarColor">#ff000000</item>
         <item name="android:windowBackground">@android:color/black</item>
     </style>
-
-    <style name="Theme.SimMode" parent="@android:style/Theme.DeviceDefault.Dialog.Alert" />
 </resources>

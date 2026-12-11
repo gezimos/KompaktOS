@@ -275,6 +275,16 @@ class Kit(private val a: Activity) {
         showSheet(dialog, column)
     }
 
+    /** A slider and its number; every release sets the value, and the sheet stays open for another. */
+    fun sliderSheet(title: String, min: Int, max: Int, step: Int, value: Int, onSet: (Int) -> Unit) {
+        val dialog = Dialog(a)
+        val column = sheetColumn(title, null)
+        column.addView(InkSlider(a, min, max, step, value, ink, paper, onSet).apply {
+            setPadding(dp(GUTTER), dp(8), dp(GUTTER), dp(8))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        showSheet(dialog, column)
+    }
+
     /** A check box, the label over its note; the whole row toggles it and [onToggle] gets the new state. */
     fun checkRow(label: String, note: String?, checked: Boolean, onToggle: (Boolean) -> Unit): View {
         val mark = CheckMark(a, ink, paper).apply { this.checked = checked }
@@ -490,6 +500,96 @@ class InkToggle(context: Context, private val ink: Int) : View(context) {
             canvas.drawCircle(x0 + r, cy, r - ring.strokeWidth / 2, ring)
             canvas.drawRect(x0 + 2 * r, cy - line / 2, x0 + 4 * r, cy + line / 2, solid)
         }
+    }
+}
+
+/**
+ * A slider over [min]..[max] in [step]s: an ink line, the thumb an outlined paper circle, its
+ * number above it and the ends under the line. [onSet] gets the value when the finger lifts.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+class InkSlider(context: Context, private val min: Int, private val max: Int, private val step: Int,
+                private var value: Int, ink: Int, paper: Int, private val onSet: (Int) -> Unit) : View(context) {
+    private val d = resources.displayMetrics.density
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink
+        strokeWidth = 2 * d
+        style = Paint.Style.STROKE
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = paper
+        style = Paint.Style.FILL
+    }
+    private val number = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink
+        textSize = 16 * resources.displayMetrics.scaledDensity
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val end = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink
+        textSize = 13 * resources.displayMetrics.scaledDensity
+    }
+    private val thumb = 12 * d
+    private val set = value
+
+    init {
+        isClickable = true
+        contentDescription = value.toString()
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize((96 * d).toInt() + paddingTop + paddingBottom, heightSpec))
+
+    private val left get() = paddingLeft + thumb + 2 * d
+    private val right get() = width - paddingRight - thumb - 2 * d
+
+    private fun x(v: Int) = left + (right - left) * (v - min) / (max - min).toFloat()
+
+    private fun at(x: Float): Int {
+        val raw = min + (x - left) / (right - left) * (max - min)
+        return ((raw / step).toInt() * step + if (raw % step >= step / 2f) step else 0).coerceIn(min, max)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val y = paddingTop + 52 * d
+        c.drawLine(left, y, right, y, line)
+        c.drawLine(left, y - 4 * d, left, y + 4 * d, line)
+        c.drawLine(right, y - 4 * d, right, y + 4 * d, line)
+        val tx = x(value)
+        c.drawText(value.toString(), tx.coerceIn(left + 16 * d, right - 16 * d), y - thumb - 12 * d, number)
+        c.drawCircle(tx, y, thumb, fill)
+        c.drawCircle(tx, y, thumb, line)
+        end.textAlign = Paint.Align.LEFT
+        c.drawText(min.toString(), left - thumb, y + thumb + 22 * d, end)
+        end.textAlign = Paint.Align.RIGHT
+        c.drawText(max.toString(), right + thumb, y + thumb + 22 * d, end)
+    }
+
+    private var sent = set
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val v = at(e.x)
+                if (v != value) {
+                    value = v
+                    invalidate()
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                value = at(e.x)
+                contentDescription = value.toString()
+                invalidate()
+                if (value != sent) {
+                    sent = value
+                    onSet(value)
+                }
+            }
+        }
+        return true
     }
 }
 

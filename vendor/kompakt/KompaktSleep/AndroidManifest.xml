@@ -2,7 +2,7 @@
 <!-- versionCode rises with every change, so an update installed outside the ROM wins. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.sleep"
-    android:versionCode="51"
+    android:versionCode="69"
     android:versionName="1.0">
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
@@ -52,7 +52,8 @@
         android:theme="@style/Theme.KompaktSleep">
 
         <!-- No launcher entry: the Kompakt app opens it through this action. -->
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="com.kompakt.sleepscreen.action.SETTINGS" />
                 <category android:name="android.intent.category.DEFAULT" />
