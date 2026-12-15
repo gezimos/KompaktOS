@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:40:00 +0100
+Subject: [PATCH] Kompakt: Extra dim never runs
+
+Extra dim is hidden on this device (config_reduceBrightColorsAvailable
+false), but ColorDisplayService only asked whether colour transforms are
+accelerated. A phone that had it on with "Keep on after restart", or any
+write of its setting, still turned every white grey, and Fast mode with
+dither showed that grey as dots. Its controller is now available only
+when the feature is, and the setting listener applies nothing otherwise.
+
+---
+diff --git a/services/core/java/com/android/server/display/color/ReduceBrightColorsTintController.java b/services/core/java/com/android/server/display/color/ReduceBrightColorsTintController.java
+index 4f6fbd0..784e384 100644
+--- a/services/core/java/com/android/server/display/color/ReduceBrightColorsTintController.java
++++ b/services/core/java/com/android/server/display/color/ReduceBrightColorsTintController.java
+@@ -95,7 +95,9 @@
+ 
+     @Override
+     public boolean isAvailable(Context context) {
+-        return ColorDisplayManager.isColorTransformAccelerated(context);
++        // Kompakt: hidden on this device, so it never runs either, whatever a phone saved.
++        return ColorDisplayManager.isColorTransformAccelerated(context)
++                && ColorDisplayManager.isReduceBrightColorsAvailable(context);
+     }
+ 
+     @Override
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index b579b08..b22a520 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -393,10 +393,18 @@
+                                 updateDisplayWhiteBalanceStatus();
+                                 break;
+                             case Secure.REDUCE_BRIGHT_COLORS_ACTIVATED:
++                                // Kompakt: a setting written for Extra dim applies nothing when
++                                // the feature is not available.
++                                if (!mReduceBrightColorsTintController.isAvailable(getContext())) {
++                                    break;
++                                }
+                                 onReduceBrightColorsActivationChanged(/*userInitiated*/ true);
+                                 mHandler.sendEmptyMessage(MSG_APPLY_REDUCE_BRIGHT_COLORS);
+                                 break;
+                             case Secure.REDUCE_BRIGHT_COLORS_LEVEL:
++                                if (!mReduceBrightColorsTintController.isAvailable(getContext())) {
++                                    break;
++                                }
+                                 onReduceBrightColorsStrengthLevelChanged();
+                                 mHandler.sendEmptyMessage(MSG_APPLY_REDUCE_BRIGHT_COLORS);
+                                 break;
+-- 
+2.43.0
+

@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:50:00 +0100
+Subject: [PATCH] Kompakt: disabled LiveDisplay changes no colour
+
+config_enableLiveDisplay false (the vendor/kompakt overlay) only hid the
+settings. The service still started its colour features, so a mode saved
+before (Auto warmed white after sunset), a saved colour calibration or the
+Reading mode tile still put a colour matrix over every frame, which an
+e-ink panel can only show as grey or dither. With it false,
+LineageHardwareService offers no colour calibration or reading mode, and
+LiveDisplayService keeps no feature and posts no sunset hint.
+
+---
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/LineageHardwareService.java b/lineage/lib/main/java/org/lineageos/platform/internal/LineageHardwareService.java
+index 1364807..dacca8d 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/LineageHardwareService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/LineageHardwareService.java
+@@ -76,7 +76,10 @@
+         private int mSupportedFeatures = 0;
+ 
+         public LegacyLineageHardware() {
+-            mAcceleratedTransform = ColorDisplayManager.isColorTransformAccelerated(mContext);
++            // Kompakt: no colour calibration or reading mode with LiveDisplay disabled.
++            mAcceleratedTransform = ColorDisplayManager.isColorTransformAccelerated(mContext)
++                    && mContext.getResources().getBoolean(
++                            org.lineageos.platform.internal.R.bool.config_enableLiveDisplay);
+             if (mAcceleratedTransform) {
+                 mDTMService = LocalServices.getService(DisplayTransformManager.class);
+                 mSupportedFeatures |= LineageHardwareManager.FEATURE_DISPLAY_COLOR_CALIBRATION;
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/display/LiveDisplayService.java b/lineage/lib/main/java/org/lineageos/platform/internal/display/LiveDisplayService.java
+index 0ea811c..b54870f 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/display/LiveDisplayService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/display/LiveDisplayService.java
+@@ -162,6 +162,15 @@
+                 }
+             }
+ 
++            // Kompakt: disabled LiveDisplay keeps no feature, so a saved mode changes nothing
++            // and no sunset hint is posted.
++            if (!mContext.getResources().getBoolean(
++                    org.lineageos.platform.internal.R.bool.config_enableLiveDisplay)) {
++                mFeatures.clear();
++                capabilities.clear();
++                mAwaitingNudge = false;
++            }
++
+             // static config
+             int defaultMode = mContext.getResources().getInteger(
+                     org.lineageos.platform.internal.R.integer.config_defaultLiveDisplayMode);
+-- 
+2.43.0
+

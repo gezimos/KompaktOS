@@ -226,6 +226,22 @@ object Eink {
     val FAST_STEPS: List<Int> = listOf(11, 9, 8, 7, 6, 5)
     const val STOCK_FAST = 11
 
+    /** Mudita's correction: the panel's sensor reads this much under the panel's temperature. */
+    private const val PANEL_CORR = 11
+
+    /**
+     * What Fast runs at now, read back from the panel driver: pushes per change (null unless the
+     * last pass was a Fast one) and the panel's temperature. On a cold panel the driver lifts a low
+     * speed to the fewest pushes that stay clean, so this can be more than the speed row says.
+     */
+    fun fastNow(): Pair<Int?, Int>? {
+        val raw = Sysfs.read("$E/eink_temperature")?.toIntOrNull() ?: return null
+        val rt = Sysfs.read("$E/refresh_time") ?: ""
+        val a2 = Regex("mode=1[0-9a-f]( |$)").containsMatchIn(rt)
+        val len = Regex("lutd=[0-9a-f]+/(\\d+)").find(rt)?.groupValues?.get(1)?.toIntOrNull()
+        return (if (a2 && len != null && len > 65) (len - 65) / 64 else null) to raw + PANEL_CORR
+    }
+
     /** Pushes per change in Text and Quality, and the temperature offset that picks each from the panel's table. */
     val TEXT_STEPS: LinkedHashMap<Int, Int> = linkedMapOf(46 to 7, 38 to 11, 33 to 13, 28 to 18)
     const val STOCK_TEXT = 38
@@ -234,10 +250,77 @@ object Eink {
     private fun a2frames(fast: Int, text: Int): Int =
         if (fast == STOCK_FAST && text == STOCK_TEXT) 0 else fast
 
+    /**
+     * Locked (sleep screen, lock screen, PIN pad): A2 at its stock length, whatever the speed.
+     * At 5 pushes the sleep picture and the lock screen left ghosts; the speed is for use after
+     * the unlock. OfflineWatcherService moves it on the lock state's edges.
+     */
+    @Volatile
+    var locked = false
+        private set
+
+    /**
+     * Main thread: an edge of the lock state. Locked goes at once; unlocked waits until the
+     * unlock refresh and home's first page have gone out at stock too (measured 2026-12-15:
+     * home's page 1.0 s after a PIN unlock, 1.7 s after a fingerprint one from the sleep screen).
+     */
+    fun speedForLock(c: Context, on: Boolean) {
+        if (on) {
+            main.removeCallbacks(unlockSpeed)
+            unlockAt = 0L
+            setLocked(c, true)
+        } else if (locked && unlockAt == 0L) {
+            Log.i(Sysfs.TAG, "eink: unlock, stock until home is drawn")
+            delayUnlock(c, UNLOCK_WAIT_MS)
+        }
+    }
+
+    /** The framework's unlock broadcast: home is drawn; its refresh layer comes off 480 ms later. */
+    fun unlockDrawn(c: Context) {
+        if (unlockAt != 0L) delayUnlock(c, AFTER_DRAWN_MS)
+    }
+
+    private const val UNLOCK_WAIT_MS = 2500L
+    private const val AFTER_DRAWN_MS = 1500L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var unlockAt = 0L
+    private var unlockCtx: Context? = null
+    private val unlockSpeed = Runnable {
+        unlockAt = 0L
+        unlockCtx?.let { setLocked(it, false) }
+    }
+
+    /** Only later, never sooner. */
+    private fun delayUnlock(c: Context, ms: Long) {
+        val at = android.os.SystemClock.uptimeMillis() + ms
+        if (at <= unlockAt) return
+        unlockAt = at
+        unlockCtx = c.applicationContext
+        main.removeCallbacks(unlockSpeed)
+        main.postAtTime(unlockSpeed, at)
+    }
+
+    /** The same state again writes nothing. */
+    private fun setLocked(c: Context, on: Boolean) {
+        if (locked == on) return
+        locked = on
+        val fast = Prefs.fastSteps(c)
+        val text = Prefs.textSteps(c)
+        if (fast == STOCK_FAST) return
+        Sysfs.onIo {
+            if (!Ours.vendor()) return@onIo
+            write("kompakt_wf_a2frames", a2framesNow(fast, text).toString())
+            Log.i(Sysfs.TAG, if (on) "eink: locked, stock speed" else "eink: unlocked, speed $fast")
+        }
+    }
+
+    /** The A2 length to write now: stock while locked. */
+    private fun a2framesNow(fast: Int, text: Int): Int = a2frames(if (locked) STOCK_FAST else fast, text)
+
     /** Both speed rows. The offset goes first: the fast count uploads the waveform, which reads it. */
     fun setSpeeds(fast: Int, text: Int) = Sysfs.onIo {
         write("eink_temperature", (TEXT_STEPS[text] ?: TEXT_STEPS.getValue(STOCK_TEXT)).toString())
-        write("kompakt_wf_a2frames", a2frames(fast, text).toString())
+        write("kompakt_wf_a2frames", a2framesNow(fast, text).toString())
         // meink reads the offset only when it loads a waveform, so load the current one again.
         val m = MODES[applied ?: return@onIo] ?: return@onIo
         write("waveform_mode", m.waveform)
@@ -250,9 +333,10 @@ object Eink {
     fun flushSpeed(c: Context, on: Boolean): Boolean {
         val fast = Prefs.fastSteps(c)
         if (!Ours.vendor() || fast >= 7) return false
-        // Boost only in a Fast mode; the way back always runs, the mode may have changed meanwhile.
-        if (on && MODES[applied ?: ""]?.waveform != "A2") return false
-        write("kompakt_wf_a2frames", (if (on) 7 else a2frames(fast, Prefs.textSteps(c))).toString())
+        // Boost only in a Fast mode and unlocked (locked is stock already); the way back always runs,
+        // to the length for now: the mode or the lock may have changed meanwhile.
+        if (on && (locked || MODES[applied ?: ""]?.waveform != "A2")) return false
+        write("kompakt_wf_a2frames", (if (on) 7 else a2framesNow(fast, Prefs.textSteps(c))).toString())
         return true
     }
 

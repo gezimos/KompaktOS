@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 22:45:00 +0100
+Subject: [PATCH] Kompakt: a speaker output goes to standby once its last sound has played
+
+The speaker amplifier hisses for as long as it is on, and the audio HAL
+switches it off only when AudioFlinger puts the output in standby: 3 s
+after the last mix by default, 300 ms with ro.audio.flinger_standbytime_ms.
+A mixer output routed to the speaker now goes to standby as soon as the
+HAL presentation position passes the end of the last mix with sound in it,
+plus 20 ms, so the amplifier switches off with the sound. An output with no
+valid position, and every output not routed to the speaker, keeps the
+standby delay. Each such standby is noted in the thread log
+(dumpsys media.audio_flinger).
+---
+ services/audioflinger/Threads.cpp | 20 ++++++++++++++++++--
+ services/audioflinger/Threads.h   |  3 +++
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index def41a8ead..52526d042a 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -4106,10 +4106,23 @@ NO_THREAD_SAFETY_ANALYSIS  // manual locking of AudioFlinger
+ 
+                 continue;
+             }
+-            if ((mActiveTracks.empty() && systemTime() > mStandbyTimeNs) ||
+-                                   isSuspended()) {
++            // Kompakt: the speaker amp hisses until standby, so a speaker output goes to
++            // standby once its last sound has played (+20 ms), not a fixed delay after it.
++            const bool kompaktSoundPlayed = mActiveTracks.empty() && mType == MIXER
++                    && !mStandby && mKompaktSoundEndFrames > 0
++                    && mTimestamp.mTimeNs[ExtendedTimestamp::LOCATION_KERNEL] > 0
++                    && mTimestamp.mPosition[ExtendedTimestamp::LOCATION_KERNEL]
++                            >= mKompaktSoundEndFrames + mSampleRate / 50
++                    && (outDeviceTypes_l().count(AUDIO_DEVICE_OUT_SPEAKER) != 0
++                            || outDeviceTypes_l().count(AUDIO_DEVICE_OUT_SPEAKER_SAFE) != 0);
++            if ((mActiveTracks.empty() && (systemTime() > mStandbyTimeNs || kompaktSoundPlayed))
++                    || isSuspended()) {
+                 // put audio hardware into standby after short delay
+                 if (shouldStandby_l()) {
++                    if (kompaktSoundPlayed) {
++                        mLocalLog.log("Kompakt: speaker standby %lld ms after the last sound mix",
++                                (long long)((systemTime() - mKompaktSoundEndNs) / 1000000));
++                    }
+ 
+                     threadLoop_standby();
+ 
+@@ -5459,6 +5472,9 @@ void MixerThread::threadLoop_mix()
+     mSleepTimeUs = 0;
+     mStandbyTimeNs = systemTime() + mStandbyDelayNs;
+     //TODO: delay standby when effects have a tail
++    // Kompakt: the frame this mix ends at, for the speaker standby check in threadLoop()
++    mKompaktSoundEndFrames = mFramesWritten.load() + (int64_t)mNormalFrameCount;
++    mKompaktSoundEndNs = systemTime();
+ 
+ }
+ 
+diff --git a/services/audioflinger/Threads.h b/services/audioflinger/Threads.h
+index 203672508d..bdbbc51a0f 100644
+--- a/services/audioflinger/Threads.h
++++ b/services/audioflinger/Threads.h
+@@ -1547,6 +1547,9 @@ protected:
+ 
+     // FIXME rename these former local variables of threadLoop to standard "m" names
+     nsecs_t                         mStandbyTimeNs;
++    // Kompakt: end frame and time of the last mix with sound (MixerThread::threadLoop_mix)
++    int64_t                         mKompaktSoundEndFrames = 0;
++    nsecs_t                         mKompaktSoundEndNs = 0;
+     size_t                          mSinkBufferSize;
+ 
+     // cached copies of activeSleepTimeUs() and idleSleepTimeUs() made by cacheParameters_l()
+-- 
+2.43.0
+

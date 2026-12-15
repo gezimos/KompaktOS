@@ -49,7 +49,8 @@ object Flash {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // The top window type, so the status bar, heads-up, keyboard and nav bar are flushed too.
+            WindowManager.LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY,
             // Not focusable and not touchable: the flash must never take input, or a long press that triggers it would.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or

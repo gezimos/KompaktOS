@@ -11,6 +11,8 @@ import java.io.File
  * storage, which opens only with the PIN, so after a restart the lock screen and the PIN pad ran
  * the defaults (the stock speed, and before kernel 0064 the lock and wake clears were mostly
  * dropped). A copy in device storage is applied at LOCKED_BOOT_COMPLETED.
+ * The speeds are not in it: at the user's Fast speed the lock screen kept the boot screens as a
+ * ghost, so they stay stock until BOOT_COMPLETED sets them after the first unlock, as in 1.3.
  */
 object EinkBoot {
     private const val DE_PREFS = "eink_boot"
@@ -31,8 +33,6 @@ object EinkBoot {
         if (c.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return
         de(c).edit()
             .putString("mode", Prefs.mode(c))
-            .putInt("fast", Prefs.fastSteps(c))
-            .putInt("text", Prefs.textSteps(c))
             .putInt("pattern", Prefs.pattern(c))
             .putInt("light", Prefs.ditherLight(c))
             .putInt("clean", Prefs.cleanEvery(c))
@@ -53,7 +53,6 @@ object EinkBoot {
         LockFlash.apply()
         val p = de(c)
         if (!p.contains("mode")) return
-        Eink.setSpeeds(p.getInt("fast", Eink.STOCK_FAST), p.getInt("text", Eink.STOCK_TEXT))
         Eink.setPattern(p.getInt("pattern", Eink.STOCK_PATTERN))
         Eink.setDitherLight(p.getInt("light", Eink.STOCK_LIGHT))
         Eink.setCleanEvery(p.getInt("clean", Eink.CLEAN_STOCK))

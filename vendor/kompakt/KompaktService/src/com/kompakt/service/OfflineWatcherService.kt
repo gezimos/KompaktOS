@@ -70,6 +70,8 @@ class OfflineWatcherService : Service() {
                 val pkg = EinkAppWatcher.topNow() ?: EinkAppWatcher.foreground
                 // Kompakt: invert is off while locked and back for the app in front on unlock.
                 AppInvert.apply(context, if (locked || intent.action == Intent.ACTION_SCREEN_OFF) null else pkg)
+                // Kompakt: stock A2 while locked or off, the user's speed once unlocked.
+                Eink.speedForLock(context, locked || intent.action == Intent.ACTION_SCREEN_OFF)
                 // Kompakt: a lock in a reading app keeps its page; the sleep screen's picture comes back at the wake.
                 when (intent.action) {
                     Intent.ACTION_SCREEN_OFF -> SleepImage.screenOff(context)
@@ -103,7 +105,10 @@ class OfflineWatcherService : Service() {
         // Needs SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE, granted to the copy in the system image.
         try {
             getSystemService(KeyguardManager::class.java)?.addKeyguardLockedStateListener(mainExecutor) { locked ->
-                // Locked: nothing. The keep switch must not move while the screen goes off;
+                // The speed follows both edges: locked comes before the power-down, so the sleep
+                // picture is painted at stock too.
+                Eink.speedForLock(this, locked)
+                // Locked: nothing else. The keep switch must not move while the screen goes off;
                 // SCREEN_ON sets the lock screen's mode and turns the keep off.
                 if (!locked) onUnlocked()
             }
@@ -267,9 +272,11 @@ class BootReceiver : BroadcastReceiver() {
             // Kompakt: the modem follows the switch from the lock screen, not from the first unlock.
             context.startService(Intent(context, ModemGateService::class.java))
             val done = goAsync()
-            val left = java.util.concurrent.atomic.AtomicInteger(2)
+            val left = java.util.concurrent.atomic.AtomicInteger(3)
             fun finish() { if (left.decrementAndGet() == 0) done.finish() }
             Sysfs.onIo { try { SleepImage.restore(context) } finally { finish() } }
+            // The Volume booster: the amp mode is a kernel parameter, back to 3 at boot; a call can ring before the unlock.
+            Sysfs.onIo { try { SpeakerAmp.applyBlocking(context) } finally { finish() } }
             // The e-ink settings too, from their copy in device storage.
             thread(name = "EinkBoot") { try { EinkBoot.apply(context) } finally { finish() } }
             return
@@ -301,6 +308,8 @@ class BootReceiver : BroadcastReceiver() {
         Sysfs.onIo { SleepImage.restore(context) }
         // The clearing flash at every lock is a meink_hal module parameter, reset at boot.
         LockFlash.apply()
+        // The Volume booster again, in case the locked boot broadcast never came.
+        Sysfs.onIo { SpeakerAmp.applyBlocking(context) }
         // The copy the next restart applies before the unlock.
         EinkBoot.save(context)
         UnlockRefresh.sync(context)

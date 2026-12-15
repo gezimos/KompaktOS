@@ -5,27 +5,34 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 
-/** The unlock refresh: the window manager draws it between the lock screen and home, from the places the user chose. */
+/** The unlock refresh: the window manager puts it between the lock screen and home, from the places the user chose. */
 object UnlockRefresh {
 
-    const val AOD = "aod"
+    /** An unlock that wakes the panel from the sleep screen (fingerprint), the AOD included (frameworks_base 0168). */
     const val SLEEP = "sleep"
     const val LOCKSCREEN = "lockscreen"
-    val SOURCES = listOf(AOD, SLEEP, LOCKSCREEN)
+    val SOURCES = listOf(SLEEP, LOCKSCREEN)
+
+    /** Up to build 508 the AOD was its own choice; one that was on counts for the sleep screen. */
+    private const val OLD_AOD = "aod"
 
     /** The framework sends this once the unlocked screen is drawn, with "from" set to a source. */
     const val ACTION_UNLOCKED = "com.kompakt.service.action.UNLOCKED"
 
-    /** The sources that are on, as "aod,sleep", read by KompaktUnlockHold (fb 0165). */
+    /** The sources that are on, as "sleep,lockscreen", read by KompaktUnlockHold (fb 0165, 0188). */
     private const val PROP = "persist.sys.kompakt.unlock_flash"
 
     private fun key(source: String) = "unlock_refresh_$source"
 
-    fun enabled(c: Context, source: String) =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key(source), false)
+    fun enabled(c: Context, source: String): Boolean {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(key(source), false) || (source == SLEEP && p.getBoolean(key(OLD_AOD), false))
+    }
 
     fun setEnabled(c: Context, source: String, on: Boolean) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key(source), on).apply()
+        val e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key(source), on)
+        if (source == SLEEP) e.remove(key(OLD_AOD))
+        e.apply()
         sync(c)
     }
 
@@ -49,5 +56,7 @@ class UnlockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != UnlockRefresh.ACTION_UNLOCKED) return
         UnlockRefresh.onUnlocked(context, intent.getStringExtra("from"))
+        // The speed comes back once home's page is out at stock.
+        Eink.unlockDrawn(context)
     }
 }

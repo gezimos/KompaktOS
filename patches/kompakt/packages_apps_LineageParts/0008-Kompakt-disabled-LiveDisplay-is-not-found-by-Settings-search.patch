@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <25499045+gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:00:00 +0100
+Subject: [PATCH] Kompakt: disabled LiveDisplay is not found by Settings search
+
+0007 took LiveDisplay off the Settings list, but search still found the
+page and its Advanced category: the page lists its settings as
+non-indexable, never the page itself. With LiveDisplay disabled it now
+lists its own key too, and the search provider leaves out a part that
+lists its own key. The power menu's own Advanced category stays found.
+---
+ src/org/lineageos/lineageparts/livedisplay/LiveDisplaySettings.java          | 2 ++
+ .../search/LineagePartsSearchIndexablesProvider.java | 18 ++++++++++++++++--
+ 2 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/src/org/lineageos/lineageparts/livedisplay/LiveDisplaySettings.java b/src/org/lineageos/lineageparts/livedisplay/LiveDisplaySettings.java
+--- a/src/org/lineageos/lineageparts/livedisplay/LiveDisplaySettings.java
++++ b/src/org/lineageos/lineageparts/livedisplay/LiveDisplaySettings.java
+@@ -331,6 +331,8 @@ public class LiveDisplaySettings extends SettingsPreferenceFragment implements S
+                     org.lineageos.platform.internal.R.bool.config_enableLiveDisplay)) {
+                 result.add(KEY_LIVE_DISPLAY_TEMPERATURE);
+                 result.add(KEY_LIVE_DISPLAY);
++                // Kompakt: the page's own key, so search leaves the whole page out.
++                result.add(KEY_SCREEN_LIVE_DISPLAY);
+             }
+             if (!config.hasFeature(FEATURE_ANTI_FLICKER)) {
+                 result.add(KEY_LIVE_DISPLAY_ANTI_FLICKER);
+diff --git a/src/org/lineageos/lineageparts/search/LineagePartsSearchIndexablesProvider.java b/src/org/lineageos/lineageparts/search/LineagePartsSearchIndexablesProvider.java
+--- a/src/org/lineageos/lineageparts/search/LineagePartsSearchIndexablesProvider.java
++++ b/src/org/lineageos/lineageparts/search/LineagePartsSearchIndexablesProvider.java
+@@ -71,7 +71,7 @@ public class LineagePartsSearchIndexablesProvider extends SearchIndexablesProvid
+         // from parts_catalog.xml for indexing
+         for (String key : keys) {
+             PartInfo i = PartsList.get(getContext()).getPartInfo(key);
+-            if (i == null || i.getXmlRes() <= 0 || !i.isAvailable()) {
++            if (i == null || i.getXmlRes() <= 0 || !i.isAvailable() || isPartHidden(key, i)) {
+                 continue;
+             }
+ 
+@@ -99,7 +99,7 @@ public class LineagePartsSearchIndexablesProvider extends SearchIndexablesProvid
+         // which don't have an associated XML resource
+         for (String key : keys) {
+             PartInfo i = PartsList.get(getContext()).getPartInfo(key);
+-            if (i == null || !i.isAvailable()) {
++            if (i == null || !i.isAvailable() || isPartHidden(key, i)) {
+                 continue;
+             }
+ 
+@@ -191,6 +191,20 @@ public class LineagePartsSearchIndexablesProvider extends SearchIndexablesProvid
+         return true;
+     }
+ 
++    // Kompakt: a part that lists its own key as non-indexable is left out whole,
++    // so search finds neither its page nor the categories on it.
++    private boolean isPartHidden(String key, PartInfo i) {
++        if (i.getFragmentClass() == null) {
++            return false;
++        }
++        final SearchIndexProvider sip = getSearchIndexProvider(i.getFragmentClass());
++        if (sip == null) {
++            return false;
++        }
++        final Set<String> nik = sip.getNonIndexableKeys(getContext());
++        return nik != null && nik.contains(key);
++    }
++
+     private SearchIndexProvider getSearchIndexProvider(final String className) {
+ 
+         final Class<?> clazz;
+-- 
+2.43.0
+

@@ -173,10 +173,8 @@
     <string name="font_google_sans">Google Sans</string>
     <string name="font_note">The text font in every app that does not bring its own, headings and clock included. The phone restarts to apply a change.</string>
     <string name="unlock_refresh_off">Off</string>
-    <string name="unlock_from_aod">From the always-on display</string>
     <string name="unlock_from_sleep">From the sleep screen</string>
     <string name="unlock_from_lockscreen">From the lock screen</string>
-    <string name="unlock_short_aod">AOD</string>
     <string name="unlock_short_sleep">Sleep</string>
     <string name="unlock_short_lockscreen">Lock screen</string>
     <string name="frame_rate_row">Frame rate</string>
@@ -228,7 +226,9 @@
     <string name="finger_horizontal_note">Swipes turn pages</string>
     <string name="fast_speed_section">Fast mode speed</string>
     <string name="fast_speed_short">Fewer steps: quicker, more traces</string>
-    <string name="fast_speed_note">How many times the panel pushes the ink for each change in the fast modes. Fewer pushes follow your finger sooner and leave more grey behind. 11 is Mudita\'s.</string>
+    <string name="fast_speed_note">How many times the panel pushes the ink for each change in the fast modes. Fewer pushes follow your finger sooner and leave more grey behind. 11 is Mudita\'s. On a cold panel the low speeds use more pushes, as few as stay clean.</string>
+    <string name="fast_speed_now">Now: %1$d pushes, panel at %2$d °C</string>
+    <string name="fast_speed_temp">Panel at %1$d °C</string>
     <string name="text_speed_section">Text / Quality speed</string>
     <string name="text_speed_short">Fewer steps: quicker, less clean</string>
     <string name="text_speed_note">How many times the panel pushes the ink for each change in Text and Quality. Fewer pushes redraw sooner and can leave a little more of the last page behind. 38 is the default.</string>
@@ -337,4 +337,8 @@
     <string name="bg_release">Release</string>
     <string name="bg_open">Open</string>
     <string name="bg_release_note">The app may run in the background again.</string>
+    <!-- Volume booster: the speaker amp's mode (SpeakerAmp). -->
+    <string name="volume_booster">Volume booster</string>
+    <string name="volume_booster_short">Louder, with a faint hiss</string>
+    <string name="volume_booster_note">Makes the speaker louder. While a sound plays, the speaker\'s amplifier adds a faint hiss, which stops as soon as the sound ends.\n\nTurn it off for a quieter speaker with no hiss. Ringtones, alarms and speakerphone calls get quieter too. Headphones and the earpiece are not affected.</string>
 </resources>

@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:45:00 +0100
+Subject: [PATCH] Kompakt: Bluetooth power stats log no error for "not supported"
+
+The collector asks Bluetooth for its energy counts every few minutes.
+Bluetooth answers FEATURE_NOT_SUPPORTED at once, without asking the chip,
+while it is off or when the controller keeps no counts, and the collector
+logged each answer as an error with a stack trace. That answer is now no
+data, the same as a null reply; other errors are still logged.
+
+---
+diff --git a/services/core/java/com/android/server/power/stats/BluetoothPowerStatsCollector.java b/services/core/java/com/android/server/power/stats/BluetoothPowerStatsCollector.java
+index e0ea7b0..29b017b 100644
+--- a/services/core/java/com/android/server/power/stats/BluetoothPowerStatsCollector.java
++++ b/services/core/java/com/android/server/power/stats/BluetoothPowerStatsCollector.java
+@@ -18,6 +18,7 @@
+ import android.annotation.Nullable;
+ import android.bluetooth.BluetoothActivityEnergyInfo;
+ import android.bluetooth.BluetoothAdapter;
++import android.bluetooth.BluetoothStatusCodes;
+ import android.bluetooth.UidTraffic;
+ import android.content.pm.PackageManager;
+ import android.hardware.power.stats.EnergyConsumerType;
+@@ -177,6 +178,12 @@
+ 
+                     @Override
+                     public void onBluetoothActivityEnergyInfoError(int error) {
++                        // Kompakt: Bluetooth answers this while it is off or when the chip keeps
++                        // no energy counts. No data, not a failure worth a stack trace.
++                        if (error == BluetoothStatusCodes.FEATURE_NOT_SUPPORTED) {
++                            immediateFuture.complete(null);
++                            return;
++                        }
+                         immediateFuture.completeExceptionally(
+                                 new RuntimeException("error: " + error));
+                     }
+-- 
+2.43.0
+

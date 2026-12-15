@@ -19,5 +19,7 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+        <!-- The status bar shows Settings' white header through this window, so dark icons. -->
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

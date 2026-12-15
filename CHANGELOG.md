@@ -6,6 +6,11 @@ the boot and vendor images from
 
 ## 1.4 (unreleased)
 
+### Security
+
+- **Android security update of 1 December 2026**, from LineageOS 23.2 (1.3
+  had 1 October 2026).
+
 ### Calls
 
 - **Calls over 4G always use MediaTek's IMS.** TrebleDroid's IMS features page
@@ -21,6 +26,20 @@ the boot and vendor images from
   used a see-through red, and the button and caller details faded to grey while
   dragged. The background is now always the solid page colour, and the button
   stays white with a black phone icon. `patches/kompakt/packages_apps_Dialer/0007`.
+
+### Sound
+
+- **The speaker's hiss stops when the sound does.** The speaker amplifier
+  hisses while it is on, and it stayed on for 3 seconds after every sound. It
+  now switches off as soon as the sound has played. Bluetooth keeps its 3
+  seconds, so sounds on a headset are not cut short.
+  `patches/kompakt/frameworks_av/0003`, `vendor/kompakt/kompakt.mk`.
+- **Volume booster.** A switch in the Kompakt app (Settings), on by default.
+  On, the speaker is as loud as before, with a faint hiss while a sound
+  plays. Off, the speaker is quieter and has no hiss. Ringtones, alarms and
+  speakerphone follow it; headphones and the earpiece do not. The info icon
+  beside the switch explains it. `vendor/kompakt/KompaktService`
+  (`SpeakerAmp.kt`); KompaktDevice boot 300 and vendor 365.
 
 ### Mobile network
 
@@ -150,11 +169,34 @@ the boot and vendor images from
 
 ### E-ink
 
-- **Your e-ink settings apply from the restart, not from the first unlock.**
-  They were kept in storage that opens only with the PIN, so the lock screen
-  and the PIN pad ran the default speed and the lock and wake clears were
-  mostly skipped until you unlocked. A copy kept outside it is applied as
-  the phone starts. Kompakt app 447 (`EinkBoot.kt`).
+- **Refresh on unlock has two choices.** From the sleep screen (the
+  always-on display is the sleep screen now) and From the lock screen; an
+  always-on display choice carries over. An unlock now counts for the
+  screen it started from: some PIN unlocks from the lock screen counted as
+  always-on display. `patches/kompakt/frameworks_base/0188`, Kompakt app
+  452.
+- **Your e-ink settings apply from the restart, not from the first unlock;
+  the speed is for unlocked use only.** The settings were kept in storage
+  that opens only with the PIN, so the lock screen and the PIN pad ran the
+  default mode and the lock and wake clears were mostly skipped until you
+  unlocked. A copy kept outside it is applied as the phone starts. The sleep
+  screen, the lock screen, the PIN pad and the unlock up to home's first page
+  always run the stock speed; your speed comes back once home is drawn. At a
+  Fast speed of 5 the lock screen kept the boot screens and the sleep picture
+  as ghosts, and home kept the lock screen. Kompakt app 458 (`EinkBoot.kt`,
+  `Eink.speedForLock`).
+- **Fast speeds 5 and 6 stay clean on a cold panel.** Cold ink moves
+  slower, and on a cool day (the panel at 18 to 20 °C) speed 5 gave the ink
+  under half the pushes MuditaOS uses and left heavy ghosting. A low speed
+  is now lifted to the fewest pushes that stay clean at the panel's
+  temperature: speed 5 is 5 pushes from 24 °C up, 6 at 21 to 23 °C, 7 at 18
+  to 20 °C. Under the Fast mode speed slider the Kompakt app shows the pushes
+  in use and the panel's temperature. Vendor 368 (KompaktDevice kernel
+  0078), Kompakt app 459.
+- **The manual refresh cleans the whole screen.** The status bar, a heads-up
+  notification, the keyboard and the nav bar stayed on top of its black flash
+  and kept their ghosting, such as the battery level inside its icon. The flash
+  now covers them too. Kompakt app 454 (`Flash.kt`).
 - **No black frame when the screen turns off.** Android hides the app as it
   asks for screen-off, 100 to 260 ms before the panel blanks, and the frame
   composed in between is black: the panel painted it, and E-reader mode kept
@@ -177,9 +219,17 @@ the boot and vendor images from
 - **No grey dots over white after sunset.** LineageOS's LiveDisplay defaulted
   to Automatic and warmed the screen to 4800 K at night, through the display
   colour matrix, which screenshots leave out. White reached the panel as a warm
-  grey, and dithering turned that grey into dots. LiveDisplay now defaults to
-  Off, and its page is no longer listed in Settings → Display.
-  `vendor/kompakt/overlay/lineage-sdk`, `patches/kompakt/packages_apps_LineageParts/0007`.
+  grey, and dithering turned that grey into dots. LiveDisplay is now off as a
+  feature: its page is no longer listed in Settings → Display or found by
+  Settings search, and a mode or colour calibration saved before, or the
+  Reading mode tile, changes no colour.
+  `vendor/kompakt/overlay/lineage-sdk`, `patches/kompakt/packages_apps_LineageParts/0007`
+  and `0008`, `patches/kompakt/lineage_sdk/0003`.
+- **Extra dim can no longer stay on.** Its switch has been hidden since 1.2,
+  because it only turns white grey, but a phone that had it on with "Keep on
+  after restart" stayed dimmed with no way to turn it off, and Fast mode with
+  dithering showed the grey as dots. It no longer runs at all.
+  `patches/kompakt/frameworks_base/0189`.
 
 ### Front light
 
@@ -309,6 +359,11 @@ the boot and vendor images from
   an app still woke on every display tick to read touch and skip the frame.
   Touch is now read as it arrives, and an app wakes only for the frames it
   shows. By Jackson Goode. `patches/kompakt/frameworks_base/0130`.
+- **Battery statistics no longer log a Bluetooth error every few minutes.**
+  They ask Bluetooth for its energy use every 3.5 minutes, and Bluetooth
+  answers "not supported" while it is off or when the chip keeps no count;
+  each answer was logged as an error with a stack trace. It is now treated as
+  no data. `patches/kompakt/frameworks_base/0190`.
 
 ### Stability
 
@@ -316,6 +371,15 @@ the boot and vendor images from
   it pops up.** The pop-up stayed where it was, over whatever app was open,
   and taps and swipes went through it to the app, until that app sent another
   notification. `patches/kompakt/frameworks_base/0186`.
+- **The lock screen no longer restarts in a loop with a VPN or a certificate
+  and an accessibility app on.** With a VPN, a user CA certificate or a managed
+  device, Quick Settings showed the security notice expanded for 5 seconds
+  after SystemUI started, then collapsed it through a shared-element
+  animation. An accessibility service (inkOS, Katapult) measured that
+  animation before it was placed, SystemUI crashed, and it repeated every
+  9 seconds on the lock screen. The notice now shows only as its button,
+  which still opens the security dialog.
+  `patches/kompakt/frameworks_base/0187`.
 - **The Phh settings app no longer crashes when an input device disconnects
   as it connects.** A Bluetooth keyboard or headset that dropped before the
   app had looked at it crashed the app. `patches/kompakt/treble_app/0007`.
@@ -377,7 +441,10 @@ the boot and vendor images from
   Kompakt app 447 (`AndroidManifest.xml`).
 - **Switch SIM 2 mode is only its dialog, over Settings.** In light mode a
   blank page with a black Kompakt title bar opened behind it: its theme was
-  defined for dark mode only. Kompakt app 447 (`res/values/themes.xml`).
+  defined for dark mode only. It could also bring the Kompakt app up behind
+  the dialog instead of the SIMs page; it now opens on its own, over the page
+  it was asked from, with dark status bar icons in light mode. Kompakt app 455
+  (`res/values/themes.xml`, `AndroidManifest.xml`).
 
 ### Launchers
 

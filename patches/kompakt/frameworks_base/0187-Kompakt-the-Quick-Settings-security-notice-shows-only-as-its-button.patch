@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 22:40:00 +0200
+Subject: [PATCH] Kompakt: the Quick Settings security notice shows only as its
+ button
+
+With a VPN or a user CA certificate, the Quick Settings toolbar showed
+the security notice expanded for 5 s after SystemUI started, then
+collapsed it into its button through a SharedTransitionLayout and
+AnimatedContent shared element. With an accessibility service bound
+(inkOS ActionService), the Compose accessibility delegate forces
+measureAndLayout during that transition, before the shared element's
+target is placed: SharedElement.obtainBoundsFromLastTarget threw a
+NullPointerException and SystemUI restarted, showed the notice again
+and crashed every 9 s. The toolbar now always shows the collapsed
+button, which still opens the security dialog, and has no shared
+element.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
+index 5111ff7..ecc9268
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
+@@ -16,12 +16,7 @@
+ 
+ package com.android.systemui.qs.panels.ui.compose.toolbar
+ 
+-import androidx.compose.animation.AnimatedContent
+-import androidx.compose.animation.AnimatedContentScope
+ import androidx.compose.animation.AnimatedVisibility
+-import androidx.compose.animation.ExperimentalSharedTransitionApi
+-import androidx.compose.animation.SharedTransitionLayout
+-import androidx.compose.animation.SharedTransitionScope
+ import androidx.compose.animation.core.tween
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+@@ -50,13 +45,11 @@ import com.android.systemui.common.ui.compose.load
+ import com.android.systemui.compose.modifiers.sysuiResTag
+ import com.android.systemui.lifecycle.rememberViewModel
+ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel
+-import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar.TransitionKeys.SecurityInfoKey
+ import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackContentViewModel
+ import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackViewModel
+ import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
+ import com.android.systemui.qs.ui.compose.borderOnFocus
+ 
+-@OptIn(ExperimentalSharedTransitionApi::class)
+ @Composable
+ fun Toolbar(
+     viewModel: ToolbarViewModel,
+@@ -64,33 +57,9 @@ fun Toolbar(
+     modifier: Modifier = Modifier,
+ ) {
+     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+-        val securityInfoCollapsed = viewModel.securityInfoShowCollapsed
+-
+-        SharedTransitionLayout(modifier = Modifier.weight(1f)) {
+-            AnimatedContent(
+-                targetState = securityInfoCollapsed,
+-                contentAlignment = Alignment.CenterStart,
+-                label = "Toolbar.CollapsedSecurityInfo",
+-            ) { securityInfoCollapsed ->
+-                if (securityInfoCollapsed) {
+-                    StandardToolbarLayout(
+-                        animatedContentScope = this@AnimatedContent,
+-                        viewModel,
+-                        isFullyVisible,
+-                    )
+-                } else {
+-                    SecurityInfo(
+-                        viewModel = viewModel.securityInfoViewModel,
+-                        showCollapsed = false,
+-                        modifier =
+-                            Modifier.sharedElement(
+-                                rememberSharedContentState(key = SecurityInfoKey),
+-                                animatedVisibilityScope = this@AnimatedContent,
+-                            ),
+-                    )
+-                }
+-            }
+-        }
++        // Kompakt: the security notice (VPN, CA certificate) shows only as its button. Collapsing the
++        // expanded notice crashed SystemUI when an accessibility service measured the transition.
++        StandardToolbarLayout(viewModel, isFullyVisible, Modifier.weight(1f))
+ 
+         IconButton(
+             viewModel.powerButtonViewModel,
+@@ -99,10 +68,8 @@ fun Toolbar(
+     }
+ }
+ 
+-@OptIn(ExperimentalSharedTransitionApi::class)
+ @Composable
+-private fun SharedTransitionScope.StandardToolbarLayout(
+-    animatedContentScope: AnimatedContentScope,
++private fun StandardToolbarLayout(
+     viewModel: ToolbarViewModel,
+     isFullyVisible: () -> Boolean,
+     modifier: Modifier = Modifier,
+@@ -128,15 +95,7 @@ private fun SharedTransitionScope.StandardToolbarLayout(
+         )
+ 
+         // Security info button
+-        SecurityInfo(
+-            viewModel = viewModel.securityInfoViewModel,
+-            showCollapsed = true,
+-            modifier =
+-                Modifier.sharedElement(
+-                    rememberSharedContentState(key = SecurityInfoKey),
+-                    animatedVisibilityScope = animatedContentScope,
+-                ),
+-        )
++        SecurityInfo(viewModel = viewModel.securityInfoViewModel, showCollapsed = true)
+ 
+         // Text feedback chip / build number
+         ToolbarTextFeedback(
+@@ -216,9 +175,3 @@ private fun ToolbarTextFeedback(
+         }
+     }
+ }
+-
+-private object Toolbar {
+-    object TransitionKeys {
+-        const val SecurityInfoKey = "SecurityInfo"
+-    }
+-}
+-- 
+2.43.0
+

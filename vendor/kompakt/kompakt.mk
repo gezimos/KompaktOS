@@ -153,6 +153,10 @@ PRODUCT_SYSTEM_PROPERTIES += \
     ro.config.vc_call_vol_steps=6 \
     ro.config.vc_call_vol_default=4
 
+# The speaker amplifier hisses while it is on. A speaker output closes once its sound has played
+# (frameworks_av 0003); other outputs close 300 ms after a sound, not 3 s. Bluetooth keeps 3 s.
+PRODUCT_SYSTEM_PROPERTIES += ro.audio.flinger_standbytime_ms=300
+
 # VoLTE and Wi-Fi calling switches on by default (PHH's override properties).
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.dbg.volte_avail_ovr=1 \

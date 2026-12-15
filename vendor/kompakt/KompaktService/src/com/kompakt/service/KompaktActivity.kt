@@ -365,6 +365,17 @@ class KompaktActivity : Activity() {
                     getString(R.string.key_vibration_note), R.drawable.ic_vibration) { on ->
                     Settings.Secure.putInt(contentResolver, KEY_VIBRATION, if (on) 1 else 0)
                 })
+                // The speaker amp's mode: on is loud with a faint hiss while a sound plays, off is quieter with none.
+                page.add(if (SpeakerAmp.available())
+                             switchInfoRow(getString(R.string.volume_booster),
+                                 SpeakerAmp.boosted(this), getString(R.string.volume_booster_short),
+                                 R.drawable.ic_volume, { boosterInfo() }) { on ->
+                                 SpeakerAmp.setBoosted(this, on)
+                             }
+                         else blockedRow(getString(R.string.volume_booster), Needs.BOTH,
+                                 R.drawable.ic_volume) {
+                             boosterNeeds()
+                         })
                 // Read by the framework (PhoneWindowManager): holding Recents opens quick settings.
                 page.add(toggleRow(getString(R.string.recents_long_press_qs),
                     Settings.Secure.getInt(contentResolver, RECENTS_LONG_PRESS_QS, 0) != 0,
@@ -386,6 +397,7 @@ class KompaktActivity : Activity() {
                 page.add(settingRow(getString(R.string.fast_speed_section),
                     getString(R.string.fast_speed_short), R.drawable.ic_speed) { fastSpeedInfo() })
                 page.add(fastSpeedSteps())
+                page.add(fastNow())
                 page.add(valueRow(getString(R.string.pattern_section),
                     Eink.PATTERNS[Prefs.pattern(this)] ?: "",
                     getString(R.string.pattern_short), R.drawable.ic_grain) { patternSheet() })
@@ -804,6 +816,28 @@ class KompaktActivity : Activity() {
         }.apply { setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(8)) }
     }
 
+    /** Under the Fast steps: what the panel runs at now, since a cold panel lifts the low speeds. */
+    private var fastNowView: TextView? = null
+
+    private fun fastNow(): View = note("").also {
+        it.visibility = View.GONE
+        fastNowView = it
+        showFastNow()
+    }
+
+    private fun showFastNow() {
+        val v = fastNowView ?: return
+        Sysfs.onIo {
+            val now = Eink.fastNow() ?: return@onIo
+            runOnUiThread {
+                val n = now.first
+                v.text = if (n != null) getString(R.string.fast_speed_now, n, now.second)
+                         else getString(R.string.fast_speed_temp, now.second)
+                v.visibility = View.VISIBLE
+            }
+        }
+    }
+
     /** Pushes per change in Text and Quality, 46 to 28. Fewer: sooner, less clean. */
     private fun textSpeedSteps(): View {
         val keys = Eink.TEXT_STEPS.keys.toList()
@@ -814,9 +848,13 @@ class KompaktActivity : Activity() {
         }.apply { setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(8)) }
     }
 
+    private val FAST_NOW_AFTER_MS = 3000L
+
     private fun applySpeeds() {
         Eink.setSpeeds(Prefs.fastSteps(this), Prefs.textSteps(this))
         Flash.show(applicationContext)  // as a mode change: flush what the old setting left
+        // After the flush, which runs Fast at 7 for its black: the count the new speed gives.
+        fastNowView?.postDelayed({ showFastNow() }, FAST_NOW_AFTER_MS)
     }
 
     /** How far the dithers lift dark greys. */
@@ -1077,7 +1115,6 @@ class KompaktActivity : Activity() {
     }
 
     private fun unlockLabel(source: String, short: Boolean): String = getString(when (source) {
-        UnlockRefresh.AOD -> if (short) R.string.unlock_short_aod else R.string.unlock_from_aod
         UnlockRefresh.SLEEP -> if (short) R.string.unlock_short_sleep else R.string.unlock_from_sleep
         else -> if (short) R.string.unlock_short_lockscreen else R.string.unlock_from_lockscreen
     })
@@ -1091,7 +1128,7 @@ class KompaktActivity : Activity() {
         }
     }
 
-    /** Which unlocks run the refresh: any, all or none of the three, all off by default. */
+    /** Which unlocks run the refresh: from the sleep screen (the AOD is one), from the lock screen, both or neither; off by default. */
     private fun unlockRefreshSheet() {
         val column = sheetColumn(getString(R.string.unlock_refresh_row),
             getString(R.string.unlock_refresh_note))
@@ -1277,6 +1314,15 @@ class KompaktActivity : Activity() {
     /** The ini that starts the HAL's navigation loop comes with our vendor; its probe is that file. */
     private fun fingerNeeds() = needsSheet(getString(R.string.finger_section),
         getString(R.string.finger_note), Needs.VENDOR, FingerScroll.available())
+
+    private fun boosterInfo() =
+        showSheet(sheetColumn(getString(R.string.volume_booster), getString(R.string.volume_booster_note)))
+
+    // Without the parameter (a boot older than 0073) the file cannot test the vendor: vendor 365 opens it.
+    private fun boosterNeeds() = needsSheet(getString(R.string.volume_booster),
+        getString(R.string.volume_booster_note), Needs.BOTH,
+        vendorOk = if (SpeakerAmp.kernelOk()) SpeakerAmp.available() else (Builds.vendor() ?: 0L) >= 365L,
+        kernelOk = SpeakerAmp.kernelOk())
 
     private fun fastSpeedInfo() = resetSheet(getString(R.string.fast_speed_section),
         getString(R.string.fast_speed_note)) {
@@ -1972,6 +2018,22 @@ class KompaktActivity : Activity() {
         return row(label, note, switch, onClick = { switch.toggle() }, glyph = glyph)
     }
 
+    /** A switch with the info glyph before it; the glyph takes its own taps, the rest of the row toggles. */
+    private fun switchInfoRow(label: String, on: Boolean, note: String, glyph: Int,
+                              onInfo: () -> Unit, onChange: (Boolean) -> Unit): View {
+        val switch = InkToggle(this, INK).apply {
+            preset(on)
+            this.onChange = onChange
+        }
+        val control = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        control.addView(infoGlyph(onInfo), LinearLayout.LayoutParams(dp(28), dp(24)).apply { marginEnd = dp(12) })
+        control.addView(switch)
+        return row(label, note, control, onClick = { switch.toggle() }, glyph = glyph)
+    }
+
     /** A switch that cannot be cleared: the thing is always switched off, and the note says so. */
     private fun lockedRow(label: String, note: String? = null, glyph: Int = 0): View =
         // Checked and unreachable: enabled so it draws in ink, not clickable so it stays.
@@ -2024,7 +2086,7 @@ class KompaktActivity : Activity() {
 
     /** What a feature needs and whether this phone has it; vendorOk is the feature's own vendor probe. */
     private fun needsSheet(title: String, note: String, needs: Needs,
-                           vendorOk: Boolean = Ours.vendor()) {
+                           vendorOk: Boolean = Ours.vendor(), kernelOk: Boolean = Ours.kernel()) {
         val column = sheetColumn(title, note)
         if (needs.vendor) {
             column.addView(factRow(getString(R.string.needs_vendor), getString(when {
@@ -2034,8 +2096,11 @@ class KompaktActivity : Activity() {
             })))
         }
         if (needs.kernel) {
-            column.addView(factRow(getString(R.string.needs_boot), getString(
-                if (Ours.kernel()) R.string.needs_installed else R.string.needs_missing)))
+            column.addView(factRow(getString(R.string.needs_boot), getString(when {
+                kernelOk -> R.string.needs_installed
+                Ours.kernel() -> R.string.needs_older
+                else -> R.string.needs_missing
+            })))
         }
         showSheet(column)
     }

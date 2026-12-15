@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:10:00 +0100
+Subject: [PATCH] Kompakt: the unlock refresh has two sources, the sleep screen
+ and the lock screen
+
+The AOD is the sleep screen since 0168, so the Kompakt app offers two
+choices, From the sleep screen and From the lock screen. The source is
+now the panel at the start of the unlock: off or on the AOD is "sleep",
+on is "lockscreen". It was the keyguard call that came first, which made
+some PIN unlocks from the lock screen "aod". The refresh itself is 0165's
+black layer, unchanged.
+---
+diff --git a/services/core/java/com/android/server/wm/KompaktUnlockHold.java b/services/core/java/com/android/server/wm/KompaktUnlockHold.java
+index 6ff6f37..dd44563 100644
+--- a/services/core/java/com/android/server/wm/KompaktUnlockHold.java
++++ b/services/core/java/com/android/server/wm/KompaktUnlockHold.java
+@@ -31,7 +31,7 @@ import java.util.Arrays;
+ class KompaktUnlockHold {
+     private static final String TAG = "KompaktUnlockHold";
+     private static final long TIMEOUT_MS = 1500;
+-    // Kompakt: the unlock refresh sources the Kompakt app turned on, as "aod,sleep,lockscreen".
++    // Kompakt: the unlock refresh sources the Kompakt app turned on, as "sleep,lockscreen".
+     private static final String FLASH_PROP = "persist.sys.kompakt.unlock_flash";
+     // Kompakt: two panel paints, so one always catches the black.
+     private static final long FLASH_MS = 480;
+@@ -41,6 +41,8 @@ class KompaktUnlockHold {
+     private final WindowManagerService mWmService;
+     private boolean mHolding;
+     private String mHoldReason;
++    // Kompakt: the panel was off or on the AOD (the sleep screen since 0168) when the unlock started.
++    private boolean mFromSleep;
+     private DisplayContent mDc;
+     private SurfaceControl mFlash;
+     private long mFlashWaited;
+@@ -87,13 +89,15 @@ class KompaktUnlockHold {
+     void hold(DisplayContent dc, String reason) {
+         if (mHolding || dc == null) return;
+         // A dark panel is a wake-and-unlock from sleep; SystemUI tells the Kompakt app about it.
+-        final boolean off = Display.isOffState(dc.getDisplayInfo().state);
++        final int state = dc.getDisplayInfo().state;
++        final boolean off = Display.isOffState(state);
+         mHolding = true;
+         mHoldReason = off ? "sleep" : reason;
++        mFromSleep = off || Display.isDozeState(state);
+         mDc = dc;
+         showFlash(dc, source());
+         mWmService.mH.postDelayed(mTimeout, TIMEOUT_MS);
+-        Slog.i(TAG, "hold: " + mHoldReason);
++        Slog.i(TAG, "hold: " + mHoldReason + ", unlock from " + source());
+     }
+ 
+     /** Ends the unlock after the next frame has placed every surface. */
+@@ -119,9 +123,9 @@ class KompaktUnlockHold {
+         if (!"sleep".equals(mHoldReason)) sendUnlocked(source());
+     }
+ 
++    // Kompakt: by the panel, not by which keyguard call came first (a PIN unlock was "aod" that way).
+     private String source() {
+-        if ("sleep".equals(mHoldReason)) return "sleep";
+-        return "keyguard hidden".equals(mHoldReason) ? "aod" : "lockscreen";
++        return mFromSleep ? "sleep" : "lockscreen";
+     }
+ 
+     /** Kompakt: the unlock refresh, one solid layer over everything until home is on the panel. */
+-- 
+2.43.0
+
