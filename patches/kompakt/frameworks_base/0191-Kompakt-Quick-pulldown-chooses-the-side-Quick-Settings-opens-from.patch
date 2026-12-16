@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 18:10:00 +0100
+Subject: [PATCH] Kompakt: Quick pulldown chooses the side Quick Settings opens
+ from
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Status bar → Quick pulldown (Off, Right, Left) was read only by the old
+single shade. With dual shade on, Quick Settings always opened from the
+right half and the setting did nothing.
+
+The dual shade swipe detector now swaps its left and right halves when
+the setting is Left, for swipes from the status bar and from anywhere
+lower on the screen. Off and Right keep Quick Settings on the right. A
+change applies at once, without a restart.
+---
+ .../viewmodel/SceneContainerSwipeDetector.kt  | 11 +++--
+ .../ui/viewmodel/SceneContainerViewModel.kt   | 43 +++++++++++++++++--
+ 2 files changed, 48 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerSwipeDetector.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerSwipeDetector.kt
+index 8bc744c..b0e37bd 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerSwipeDetector.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerSwipeDetector.kt
+@@ -117,7 +117,11 @@ sealed class SceneContainerArea(private val resolveArea: (LayoutDirection) -> Re
+  *
+  * @param edgeSize The fixed size of each edge.
+  */
+-class SceneContainerSwipeDetector(val edgeSize: Dp) : SwipeSourceDetector {
++class SceneContainerSwipeDetector(
++    val edgeSize: Dp,
++    // Kompakt: Quick pulldown set to Left swaps the halves, Quick Settings opens on the left.
++    private val swapHalves: Boolean = false,
++) : SwipeSourceDetector {
+ 
+     private val fixedEdgeDetector = FixedSizeEdgeDetector(edgeSize)
+ 
+@@ -128,19 +132,20 @@ class SceneContainerSwipeDetector(val edgeSize: Dp) : SwipeSourceDetector {
+         orientation: Orientation,
+     ): SceneContainerArea.Resolved {
+         val fixedEdge = fixedEdgeDetector.source(layoutSize, position, density, orientation)
++        val onLeft = (position.x < layoutSize.width * 0.5f) != swapHalves
+         return when (fixedEdge) {
+             Edge.Resolved.Left -> SceneContainerArea.Resolved.LeftEdge
+             Edge.Resolved.Bottom -> SceneContainerArea.Resolved.BottomEdge
+             Edge.Resolved.Right -> SceneContainerArea.Resolved.RightEdge
+             Edge.Resolved.Top -> {
+-                if (position.x < layoutSize.width * 0.5f) {
++                if (onLeft) {
+                     SceneContainerArea.Resolved.TopEdgeLeftHalf
+                 } else {
+                     SceneContainerArea.Resolved.TopEdgeRightHalf
+                 }
+             }
+             null -> {
+-                if (position.x < layoutSize.width * 0.5f) {
++                if (onLeft) {
+                     SceneContainerArea.Resolved.LeftHalf
+                 } else {
+                     SceneContainerArea.Resolved.RightHalf
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+index 8210d22..5b70a51 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+@@ -16,6 +16,8 @@
+ 
+ package com.android.systemui.scene.ui.viewmodel
+ 
++import android.database.ContentObserver
++import android.os.UserHandle
+ import android.view.MotionEvent
+ import android.view.View
+ import androidx.compose.runtime.getValue
+@@ -58,10 +60,15 @@ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedFactory
+ import dagger.assisted.AssistedInject
+ import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.channels.awaitClose
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.map
++import lineageos.providers.LineageSettings
+ 
+ /** Models UI state for the scene container. */
+ class SceneContainerViewModel
+@@ -101,6 +108,36 @@ constructor(
+ 
+     val hapticsViewModel: SceneContainerHapticsViewModel = hapticsViewModelFactory.create(view)
+ 
++    /** Kompakt: Status bar → Quick pulldown is Left (2). Off (0) and Right (1) keep it right. */
++    private val quickSettingsOnLeft: Flow<Boolean> =
++        callbackFlow {
++                val resolver = view.context.contentResolver
++                fun read() =
++                    LineageSettings.System.getIntForUser(
++                        resolver,
++                        LineageSettings.System.STATUS_BAR_QUICK_QS_PULLDOWN,
++                        1,
++                        UserHandle.USER_CURRENT,
++                    ) == 2
++                val observer =
++                    object : ContentObserver(null) {
++                        override fun onChange(selfChange: Boolean) {
++                            trySend(read())
++                        }
++                    }
++                resolver.registerContentObserver(
++                    LineageSettings.System.getUriFor(
++                        LineageSettings.System.STATUS_BAR_QUICK_QS_PULLDOWN
++                    ),
++                    false,
++                    observer,
++                    UserHandle.USER_ALL,
++                )
++                trySend(read())
++                awaitClose { resolver.unregisterContentObserver(observer) }
++            }
++            .distinctUntilChanged()
++
+     /**
+      * The [SwipeSourceDetector] to use for defining which areas of the screen can be defined in the
+      * [UserAction]s for this container.
+@@ -110,9 +147,9 @@ constructor(
+             traceName = "swipeSourceDetector",
+             initialValue = DefaultEdgeDetector,
+             source =
+-                shadeModeInteractor.shadeMode.map {
+-                    if (it is ShadeMode.Dual) {
+-                        SceneContainerSwipeDetector(edgeSize = 40.dp)
++                combine(shadeModeInteractor.shadeMode, quickSettingsOnLeft) { mode, onLeft ->
++                    if (mode is ShadeMode.Dual) {
++                        SceneContainerSwipeDetector(edgeSize = 40.dp, swapHalves = onLeft)
+                     } else {
+                         DefaultEdgeDetector
+                     }
+-- 
+2.56.0
+

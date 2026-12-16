@@ -275,6 +275,40 @@ class Kit(private val a: Activity) {
         showSheet(dialog, column)
     }
 
+    /**
+     * A sheet of rows that stays open, as Calendar's: [fill] adds them. Returns what fills it again
+     * after a change, so its values stay right.
+     */
+    fun rowsSheet(title: String, fill: (LinearLayout) -> Unit): () -> Unit {
+        val dialog = Dialog(a)
+        val column = sheetColumn(title, null)
+        val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(rows)
+        val refill = {
+            rows.removeAllViews()
+            fill(rows)
+        }
+        refill()
+        showSheet(dialog, column)
+        return { if (dialog.isShowing) refill() }
+    }
+
+    /** Check boxes, any number ticked; the sheet stays open, every tap is [onToggle]. [empty] when there are none. */
+    fun checkSheet(title: String, items: List<Pair<String, String?>>, checked: List<Boolean>, empty: String,
+                   onToggle: (Int, Boolean) -> Unit) {
+        val dialog = Dialog(a)
+        val column = sheetColumn(title, null)
+        if (items.isEmpty()) column.addView(note(empty))
+        val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        items.forEachIndexed { i, (label, n) ->
+            list.addView(checkRow(label, n, checked.getOrElse(i) { false }) { on -> onToggle(i, on) })
+        }
+        // A long list scrolls inside the sheet.
+        column.addView(ScrollView(a).apply { addView(list) },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        showSheet(dialog, column)
+    }
+
     /** A slider and its number; every release sets the value, and the sheet stays open for another. */
     fun sliderSheet(title: String, min: Int, max: Int, step: Int, value: Int, onSet: (Int) -> Unit) {
         val dialog = Dialog(a)

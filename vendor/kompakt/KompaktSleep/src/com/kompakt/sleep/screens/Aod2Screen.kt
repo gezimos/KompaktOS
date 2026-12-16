@@ -1,8 +1,6 @@
 package com.kompakt.sleep.screens
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,25 +9,19 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.text.TextRunShaper
-import android.provider.CalendarContract
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.DateFormat
-import android.text.format.DateUtils
 import com.kompakt.sleep.R
+import com.kompakt.sleep.core.Events
 import com.kompakt.sleep.core.Notifications
 import com.kompakt.sleep.core.Option
 import com.kompakt.sleep.core.Screens
 import com.kompakt.sleep.core.SleepScreen
 import com.kompakt.sleep.core.SleepScreenApi
 import com.kompakt.sleep.core.Weather
-import java.util.Calendar
 import java.util.Date
-import java.util.TimeZone
 import kotlin.math.roundToInt
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 
 /**
  * Drawn by this app: the clock, the date, the next two calendar events and the newest
@@ -70,9 +62,6 @@ object Aod2Screen : SleepScreen {
     private const val NOTIFICATIONS = 3
 
     private fun minutes(c: Context) = Screens.prefs(c).getInt(KEY_MINUTES, 1)
-
-    fun calendarAllowed(c: Context) =
-        c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     override fun draw(c: Context, now: Long): Bitmap {
         val night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -148,7 +137,7 @@ object Aod2Screen : SleepScreen {
         if (show(c, KEY_CALENDAR)) {
             val title = paint(23f, true)
             val time = paint(20f, false)
-            for (e in events(c, now)) {
+            for (e in Events.next(c, now, EVENTS)) {
                 y = block(listOf(e.title to title, e.time to time), y + 18f - title.fontMetrics.ascent, 25f,
                     bar = true)
             }
@@ -218,16 +207,7 @@ object Aod2Screen : SleepScreen {
             }
             host.changed()
         },
-        // A switch is on only with its access: without it nothing would be shown.
-        Option.Toggle("Calendar", if (calendarAllowed(c)) "The next two events" else "Needs calendar access",
-            R.drawable.ic_calendar, show(c, KEY_CALENDAR) && calendarAllowed(c)) { host, on ->
-            setShow(c, KEY_CALENDAR, on)
-            if (on && !calendarAllowed(c)) {
-                host.requestPermission(Manifest.permission.READ_CALENDAR) { host.changed() }
-            } else {
-                host.changed()
-            }
-        },
+        Events.option(c, KEY_CALENDAR, "The next two events"),
         Option.Toggle("Notifications",
             if (Notifications.allowed(c)) "The newest three" else "Needs notification access",
             R.drawable.ic_notifications, show(c, KEY_NOTIFICATIONS) && Notifications.allowed(c)) { host, on ->
@@ -283,82 +263,4 @@ object Aod2Screen : SleepScreen {
 
     private fun show(c: Context, key: String) = Screens.prefs(c).getBoolean(key, true)
     private fun setShow(c: Context, key: String, on: Boolean) = Screens.prefs(c).edit().putBoolean(key, on).apply()
-
-    // ------------------------------------------------------------------ events
-
-    internal class Event(val title: String, val time: String)
-
-    /** The next [EVENTS] that have not ended, from the calendars shown in the calendar app. */
-    internal fun events(c: Context, now: Long): List<Event> {
-        if (!calendarAllowed(c)) return emptyList()
-        // Before the first unlock the calendar is locked: the events read last stand in.
-        val rows = if (Screens.unlocked(c)) readCalendar(c, now)?.also { saveRows(c, it) } else savedRows(c)
-        return rows.orEmpty().filter { it.end > now }.take(EVENTS).map {
-            Event(it.title.ifEmpty { "(No title)" }, whenText(c, now, it.begin, it.end, it.allDay))
-        }
-    }
-
-    private class Row(val title: String, val begin: Long, val end: Long, val allDay: Boolean)
-
-    /** Not yet ended, soonest first; null without a calendar provider. */
-    private fun readCalendar(c: Context, now: Long): List<Row>? = try {
-        val rows = ArrayList<Row>()
-        CalendarContract.Instances.query(c.contentResolver,
-            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
-                CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
-                CalendarContract.Instances.VISIBLE),
-            now - DateUtils.DAY_IN_MILLIS, now + 30 * DateUtils.DAY_IN_MILLIS)?.use { cur ->
-            while (cur.moveToNext()) {
-                if (cur.getInt(4) == 0) continue
-                val allDay = cur.getInt(3) != 0
-                // All-day events are stored in UTC days: move them to the local day.
-                val begin = if (allDay) localDay(cur.getLong(1)) else cur.getLong(1)
-                val end = if (allDay) localDay(cur.getLong(2)) else cur.getLong(2)
-                if (end <= now) continue
-                rows.add(Row(cur.getString(0) ?: "", begin, end, allDay))
-            }
-        }
-        rows.sortedBy { it.begin }
-    } catch (e: RuntimeException) {
-        null
-    }
-
-    /** Enough to fill the screen while events end before the unlock. */
-    private const val SAVED_ROWS = 10
-    private const val KEY_SAVED_ROWS = "calendar_last_events"
-
-    private fun saveRows(c: Context, rows: List<Row>) {
-        val a = JSONArray()
-        for (r in rows.take(SAVED_ROWS)) {
-            a.put(JSONObject().put("t", r.title).put("b", r.begin).put("e", r.end).put("a", r.allDay))
-        }
-        Screens.prefs(c).edit().putString(KEY_SAVED_ROWS, a.toString()).apply()
-    }
-
-    private fun savedRows(c: Context): List<Row> = try {
-        val a = JSONArray(Screens.prefs(c).getString(KEY_SAVED_ROWS, null) ?: "[]")
-        (0 until a.length()).map { a.getJSONObject(it) }
-            .map { Row(it.getString("t"), it.getLong("b"), it.getLong("e"), it.getBoolean("a")) }
-    } catch (e: JSONException) {
-        emptyList()
-    }
-
-    private fun localDay(utcMidnight: Long): Long {
-        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMidnight }
-        return Calendar.getInstance().apply {
-            clear()
-            set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
-        }.timeInMillis
-    }
-
-    private fun whenText(c: Context, now: Long, begin: Long, end: Long, allDay: Boolean): String {
-        val time = DateFormat.getTimeFormat(c)
-        if (!allDay && begin <= now) return "Now, until ${time.format(Date(end))}"
-        val day = when {
-            DateUtils.isToday(begin) || (allDay && begin <= now) -> "Today"
-            DateUtils.isToday(begin - DateUtils.DAY_IN_MILLIS) -> "Tomorrow"
-            else -> DateFormat.format("EEE d MMM", Date(begin)).toString()
-        }
-        return if (allDay) "$day, all day" else "$day, ${time.format(Date(begin))}"
-    }
 }

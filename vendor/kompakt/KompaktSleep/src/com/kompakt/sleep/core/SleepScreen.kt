@@ -58,9 +58,19 @@ sealed class Option {
     class Action(val title: String, val note: String?, val icon: Int = 0, val value: String = "›",
                  val onClick: (SettingsHost) -> Unit) : Option()
 
-    /** A row that opens a list to pick one of: Update, On unlock. */
+    /** A row that opens a list to pick one of: Update, On unlock. [notes] go under the choices. */
     class Value(val title: String, val note: String?, val icon: Int = 0, val choices: List<String>,
-                val selected: Int, val onChosen: (SettingsHost, Int) -> Unit) : Option()
+                val selected: Int, val notes: List<String?>? = null,
+                val onChosen: (SettingsHost, Int) -> Unit) : Option()
+
+    /** A row that opens a sheet of more rows: Calendar. [value] at the right; [rows] are read when it opens. */
+    class Group(val title: String, val note: String?, val icon: Int = 0, val value: String,
+                val rows: () -> List<Option>) : Option()
+
+    /** A row that opens a list to tick any of: Calendars. [items] are each a name and its note. */
+    class Checks(val title: String, val note: String?, val icon: Int = 0, val value: String,
+                 val items: List<Pair<String, String?>>, val checked: List<Boolean>, val empty: String,
+                 val onToggle: (SettingsHost, Int, Boolean) -> Unit) : Option()
 
     /** A row whose number is set on a slider in a sheet: Text weight. */
     class Slider(val title: String, val note: String?, val icon: Int = 0, val min: Int, val max: Int,

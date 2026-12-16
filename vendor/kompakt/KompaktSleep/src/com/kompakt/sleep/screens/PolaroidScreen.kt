@@ -1,6 +1,5 @@
 package com.kompakt.sleep.screens
 
-import android.Manifest
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -16,6 +15,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.DateFormat
 import com.kompakt.sleep.R
+import com.kompakt.sleep.core.Events
 import com.kompakt.sleep.core.Notifications
 import com.kompakt.sleep.core.Option
 import com.kompakt.sleep.core.Pictures
@@ -157,7 +157,7 @@ object PolaroidScreen : SleepScreen {
         val noteBold = paint(NOTE, 600)
         val noteCap = capHeight(noteText)
 
-        val event = if (show(c, KEY_CALENDAR)) Aod2Screen.events(c, now).firstOrNull() else null
+        val event = if (show(c, KEY_CALENDAR)) Events.next(c, now, 1).firstOrNull() else null
         val note = if (show(c, KEY_NOTIFICATIONS)) Notifications.top(c, 1).firstOrNull() else null
 
         // The event: its time over its title; its height is the time's cap top to the title's baseline.
@@ -269,16 +269,7 @@ object PolaroidScreen : SleepScreen {
             prefs(c).edit().putBoolean(KEY_OUTLINE, on).apply()
             host.changed()
         },
-        // A switch is on only with its access: without it nothing would be shown.
-        Option.Toggle("Calendar", if (Aod2Screen.calendarAllowed(c)) "The next event, beside the clock" else "Needs calendar access",
-            R.drawable.ic_calendar, show(c, KEY_CALENDAR) && Aod2Screen.calendarAllowed(c)) { host, on ->
-            prefs(c).edit().putBoolean(KEY_CALENDAR, on).apply()
-            if (on && !Aod2Screen.calendarAllowed(c)) {
-                host.requestPermission(Manifest.permission.READ_CALENDAR) { host.changed() }
-            } else {
-                host.changed()
-            }
-        },
+        Events.option(c, KEY_CALENDAR, "The next event, beside the clock"),
         Option.Toggle("Notifications",
             if (Notifications.allowed(c)) "The newest one, under a line" else "Needs notification access",
             R.drawable.ic_notifications, show(c, KEY_NOTIFICATIONS) && Notifications.allowed(c)) { host, on ->

@@ -120,6 +120,11 @@ the boot and vendor images from
   notifications, the text size (Normal or Large) and a weight slider for all
   text and the clock. Idea by eckelhesten (https://github.com/eckelhesten).
   Kompakt Sleep 68 (`PolaroidScreen.kt`).
+- **A Calendar sheet on Kompakt AOD and Polaroid.** The Calendar row opens a
+  sheet: Show events; Calendars, all or the ones ticked; All-day events, Show,
+  Hide or Free days only (when nothing else is left that day); and Hide
+  titles, "Busy" in their place. Set once for both screens; each keeps its own
+  switch. Declined events no longer show. Kompakt Sleep 71 (`core/Events.kt`).
 - **The Settings tabs inside Dynamic and E-reader are now Prefs**, so they
   are not mistaken for the Settings tab at the bottom. Kompakt Sleep 67
   (`MainActivity.kt`).
@@ -395,6 +400,11 @@ the boot and vendor images from
 
 ### Quick Settings
 
+- **Quick Settings can open from the left.** Settings → System → Status bar →
+  Quick pulldown set to Left now opens Quick Settings from the left half of
+  the screen and notifications from the right. The setting was only read by
+  Android's single shade, so with the split shade it did nothing.
+  `patches/kompakt/frameworks_base/0191`.
 - **The Internet and Bluetooth panels' buttons are always on screen.** The
   Internet panel listed three Wi-Fi networks and See all, which with a SIM row
   pushed Share and Done off the bottom of the screen; the Bluetooth panel did

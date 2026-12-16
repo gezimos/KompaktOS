@@ -668,12 +668,31 @@ class MainActivity : Activity(), SettingsHost {
     private fun optionRow(o: Option, host: SettingsHost = this): View = when (o) {
         is Option.Action -> kit.valueRow(o.title, o.value, o.note, o.icon) { o.onClick(host) }
         is Option.Value -> kit.valueRow(o.title, o.choices[o.selected], o.note, o.icon) {
-            kit.sheet(o.title, o.choices, o.selected) { picked -> o.onChosen(host, picked) }
+            kit.sheet(o.title, o.choices, o.selected, o.notes) { picked -> o.onChosen(host, picked) }
+        }
+        is Option.Group -> kit.valueRow(o.title, o.value, o.note, o.icon) { groupSheet(o, host) }
+        is Option.Checks -> kit.valueRow(o.title, o.value, o.note, o.icon) {
+            kit.checkSheet(o.title, o.items, o.checked, o.empty) { i, on -> o.onToggle(host, i, on) }
         }
         is Option.Toggle -> kit.switchRow(o.title, o.on, o.note, o.icon) { on -> o.onChange(host, on) }
         is Option.Slider -> kit.valueRow(o.title, o.value.toString(), o.note, o.icon) {
             kit.sliderSheet(o.title, o.min, o.max, o.step, o.value) { v -> o.onSet(host, v) }
         }
+    }
+
+    /** A Group's rows in a sheet that stays open; a change paints the page and the sheet again. */
+    private fun groupSheet(o: Option.Group, host: SettingsHost) {
+        var refill: () -> Unit = {}
+        val inner = object : SettingsHost by host {
+            override fun requestPermission(permission: String, onResult: (Boolean) -> Unit) =
+                host.requestPermission(permission) { granted -> onResult(granted); refill() }
+
+            override fun changed() {
+                host.changed()
+                refill()
+            }
+        }
+        refill = kit.rowsSheet(o.title) { rows -> o.rows().forEach { rows.addView(optionRow(it, inner)) } }
     }
 
     // ------------------------------------------------------------ SettingsHost
