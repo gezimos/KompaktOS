@@ -70,11 +70,11 @@ the boot and vendor images from
   185 times a second, using over half of the processor until the next restart.
   It now gives up on the request and tries again only when something asks for
   the fingerprint. `patches/kompakt/frameworks_base/0177`.
-- **You feel a fingerprint unlock or rejection.** Android's buzzes for them
-  are built from 5 to 10 ms steps, which this phone's motor barely plays, so an
-  unlock was a 35 ms twitch. An unlock is now one 75 ms buzz, and a rejection
-  is three 55 ms pulses; the PIN pad and the fingerprint prompts in apps use
-  the same ones.
+- **Stronger vibration for fingerprint unlock and rejection.** Android's
+  patterns for them are built from 5 to 10 ms steps, which this phone's motor
+  barely plays: an unlock was 35 ms. An unlock is now one 75 ms vibration, and
+  a rejection three 55 ms pulses; the PIN pad and the fingerprint prompts in
+  apps use the same ones.
   `patches/kompakt/frameworks_libs_systemui/0001`.
 
 ### Sleep screen
