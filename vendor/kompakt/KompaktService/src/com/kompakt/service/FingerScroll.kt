@@ -46,7 +46,7 @@ object FingerScroll {
     private val DEFAULT_CYCLE = STYLES - "keys"
 
     /** What a double tap, a triple tap, or a finger held still, on the sensor does. */
-    val ACTIONS = listOf("off", "mode", "enter", "recents", "refresh", "shade", "qs",
+    val ACTIONS = listOf("off", "mode", "enter", "recents", "controls", "refresh", "shade", "qs",
         "light", "torch_warm", "torch_cold", "torch_both", "orient", "key")
 
     private const val CLICK_MS = 50L
@@ -309,7 +309,16 @@ object FingerScroll {
         when (action) {
             // The confirm key: presses whatever holds focus, the element the D-pad is on.
             "enter" -> key(ctx, KeyEvent.KEYCODE_DPAD_CENTER)
-            "recents" -> key(ctx, KeyEvent.KEYCODE_APP_SWITCH)
+            // Swapped (0195), Recents is on the key's hold.
+            "recents" -> if (com.kompakt.service.switcher.RecentsChoice.swapped(ctx)) {
+                hold(ctx, KeyEvent.KEYCODE_APP_SWITCH)
+            } else {
+                key(ctx, KeyEvent.KEYCODE_APP_SWITCH)
+            }
+            // Kompakt Control for the app in front; again, it closes.
+            "controls" -> Handler(Looper.getMainLooper()).post {
+                com.kompakt.service.controls.ControlsActivity.toggle(ctx.applicationContext)
+            }
             "key" -> Buttons.click(button)
             "refresh" -> Flash.show(ctx)
             "light" -> FrontLight.toggle(ctx)
@@ -368,6 +377,17 @@ object FingerScroll {
         val down = SystemClock.uptimeMillis()
         if (!sendKey(ctx, code, KeyEvent.ACTION_DOWN, down)) return
         SystemClock.sleep(CLICK_MS)
+        sendKey(ctx, code, KeyEvent.ACTION_UP, down)
+    }
+
+    /** A hold: down, then up once the framework's long press (config_globalActionsKeyTimeout) has fired. */
+    private fun hold(ctx: Context, code: Int) {
+        val down = SystemClock.uptimeMillis()
+        if (!sendKey(ctx, code, KeyEvent.ACTION_DOWN, down)) return
+        val res = android.content.res.Resources.getSystem()
+        val id = res.getIdentifier("config_globalActionsKeyTimeout", "integer", "android")
+        val ms = if (id != 0) res.getInteger(id).toLong() else 500L
+        SystemClock.sleep(ms + 150L)
         sendKey(ctx, code, KeyEvent.ACTION_UP, down)
     }
 

@@ -156,6 +156,13 @@ object Prefs {
     fun setPerAppEnabled(c: Context, v: Boolean) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("per_app", v).apply()
 
+    /** Kompakt Switcher lists the newest app first, at the top; off, it is last, at the bottom. */
+    fun recentsNewestTop(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("recents_newest_top", false)
+
+    fun setRecentsNewestTop(c: Context, v: Boolean) =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("recents_newest_top", v).apply()
+
     fun setMode(c: Context, v: String) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, v).apply()
         EinkBoot.save(c)

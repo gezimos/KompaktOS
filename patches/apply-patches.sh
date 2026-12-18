@@ -48,6 +48,7 @@ declare -A PROJECT=(
   [device_phh_treble]=device/phh/treble
   [build_release]=build/release
   [frameworks_av]=frameworks/av
+  [frameworks_libs_systemui]=frameworks/libs/systemui
   [lineage_sdk]=lineage-sdk
   [vendor_lineage]=vendor/lineage
   [vendor_apn]=vendor/apn

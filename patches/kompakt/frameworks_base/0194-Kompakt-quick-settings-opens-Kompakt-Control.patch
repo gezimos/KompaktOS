@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 22:30:00 +0100
+Subject: [PATCH] Kompakt: quick settings opens Kompakt Control
+
+A button beside the edit pencil opens Kompakt Control, the e-ink controls
+for the app the shade was pulled over (com.kompakt.service, which takes the
+start only from holders of STATUS_BAR_SERVICE). The shade stays open until
+Kompakt Control has a frame and closes it. Settings moves beside the power
+button.
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/footer/ui/viewmodel/FooterActionsButtonViewModel.kt b/packages/SystemUI/src/com/android/systemui/qs/footer/ui/viewmodel/FooterActionsButtonViewModel.kt
+index 120808b..ec6d483 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/footer/ui/viewmodel/FooterActionsButtonViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/footer/ui/viewmodel/FooterActionsButtonViewModel.kt
+@@ -78,4 +78,21 @@ sealed interface FooterActionsButtonViewModel {
+             Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive)
+         @AttrRes override val backgroundColorFallback: Int = R.attr.shadeActive
+     }
++
++    /** Kompakt: Kompakt Control, the e-ink controls for the app under the shade. */
++    data class KompaktEinkControlsViewModel(
++        private val context: Context,
++        override val onClick: (Expandable) -> Unit,
++    ) : FooterActionsButtonViewModel {
++        override val id: Int = R.id.kompakt_eink_controls
++        override val icon: Icon =
++            Icon.Resource(
++                R.drawable.kompakt_ic_eink_controls,
++                ContentDescription.Resource(R.string.kompakt_eink_controls),
++            )
++        @ColorInt
++        override val iconTintFallback: Int =
++            Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactiveVariant)
++        @AttrRes override val backgroundColorFallback: Int = R.attr.shadeInactive
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
+index ecc9268..8480755 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/toolbar/Toolbar.kt
+@@ -61,6 +61,12 @@ fun Toolbar(
+         // expanded notice crashed SystemUI when an accessibility service measured the transition.
+         StandardToolbarLayout(viewModel, isFullyVisible, Modifier.weight(1f))
+ 
++        // Kompakt: Settings beside the power button.
++        IconButton(
++            model = viewModel.settingsButtonViewModel,
++            Modifier.sysuiResTag("settings_button_container").minimumInteractiveComponentSize(),
++        )
++
+         IconButton(
+             viewModel.powerButtonViewModel,
+             Modifier.sysuiResTag("pm_lite").minimumInteractiveComponentSize(),
+@@ -88,10 +94,10 @@ private fun StandardToolbarLayout(
+             rememberViewModel("Toolbar") { viewModel.editModeButtonViewModelFactory.create() }
+         EditModeButton(editModeButtonViewModel, isVisible = isFullyVisible())
+ 
+-        // Settings button
++        // Kompakt: the e-ink controls beside the pencil; Settings is beside the power button.
+         IconButton(
+-            model = viewModel.settingsButtonViewModel,
+-            Modifier.sysuiResTag("settings_button_container").minimumInteractiveComponentSize(),
++            model = viewModel.kompaktEinkControlsViewModel,
++            Modifier.sysuiResTag("kompakt_eink_controls").minimumInteractiveComponentSize(),
+         )
+ 
+         // Security info button
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/viewmodel/toolbar/ToolbarViewModel.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/viewmodel/toolbar/ToolbarViewModel.kt
+index 1ebd4fb..b83619e 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/viewmodel/toolbar/ToolbarViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/viewmodel/toolbar/ToolbarViewModel.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.qs.panels.ui.viewmodel.toolbar
+ 
+ import android.content.Context
++import android.content.Intent
+ import android.view.ContextThemeWrapper
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -29,8 +30,10 @@ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.globalactions.GlobalActionsDialogLite
+ import com.android.systemui.lifecycle.ExclusiveActivatable
+ import com.android.systemui.lifecycle.Hydrator
++import com.android.systemui.plugins.ActivityStarter
+ import com.android.systemui.qs.footer.domain.interactor.FooterActionsInteractor
+ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel
++import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel.KompaktEinkControlsViewModel
+ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel.PowerActionViewModel
+ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel.SettingsActionViewModel
+ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsSecurityButtonViewModel
+@@ -64,6 +67,7 @@ constructor(
+     private val falsingInteractor: FalsingInteractor,
+     private val selectedUserInteractor: SelectedUserInteractor,
+     private val hsum: HeadlessSystemUserMode,
++    private val activityStarter: ActivityStarter,
+     @ShadeDisplayAware appContext: Context,
+     @Main private val mainDispatcher: CoroutineDispatcher,
+ ) : ExclusiveActivatable() {
+@@ -98,6 +102,10 @@ constructor(
+                 },
+         )
+ 
++    // Kompakt: Kompakt Control, the e-ink controls, beside the pencil.
++    val kompaktEinkControlsViewModel: FooterActionsButtonViewModel =
++        KompaktEinkControlsViewModel(qsThemedContext, ::onKompaktEinkControlsClicked)
++
+     var securityInfoViewModel: FooterActionsSecurityButtonViewModel? by mutableStateOf(null)
+         private set
+ 
+@@ -154,6 +162,21 @@ constructor(
+         falsingInteractor.runIfNotFalseTap { footerActionsInteractor.showSettings(expandable) }
+     }
+ 
++    /**
++     * Kompakt: Kompakt Control opens for the app the shade was pulled over. The shade stays until
++     * Control has a frame and closes it, so the panel shows no frame of the app between.
++     */
++    private fun onKompaktEinkControlsClicked(expandable: Expandable) {
++        falsingInteractor.runIfNotFalseTap {
++            activityStarter.startActivity(
++                Intent()
++                    .setClassName(KOMPAKT_SERVICE, "$KOMPAKT_SERVICE.controls.ControlsActivity")
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
++                false, /* dismissShade: Kompakt Control closes it */
++            )
++        }
++    }
++
+     fun onSecurityButtonClicked(quickSettingsContext: Context, expandable: Expandable) {
+         falsingInteractor.runIfNotFalseTap {
+             footerActionsInteractor.showDeviceMonitoringDialog(quickSettingsContext, expandable)
+@@ -167,5 +190,6 @@ constructor(
+ 
+     private companion object {
+         val COLLAPSED_SECURITY_INFO_DELAY = 5.seconds
++        const val KOMPAKT_SERVICE = "com.kompakt.service"
+     }
+ }
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
+index 1ee21ed..8de4912 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
+@@ -659,6 +659,8 @@ private fun buttonColorsForModel(footerAction: FooterActionsButtonViewModel): Bu
+                 FooterActionsDefaults.inactiveButtonColors()
+             is FooterActionsButtonViewModel.UserSwitcherViewModel ->
+                 FooterActionsDefaults.userSwitcherButtonColors()
++            is FooterActionsButtonViewModel.KompaktEinkControlsViewModel ->
++                FooterActionsDefaults.inactiveButtonColors()
+         }
+     } else {
+         ButtonColors(
+diff --git a/packages/SystemUI/res/drawable/kompakt_ic_eink_controls.xml b/packages/SystemUI/res/drawable/kompakt_ic_eink_controls.xml
+new file mode 100644
+index 0000000..d2dc362
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/kompakt_ic_eink_controls.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Kompakt: Kompakt Control's icon (Material "tune"). -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M 3 17 v 2 h 6 v -2 H 3 z M 3 5 v 2 h 10 V 5 H 3 z m 10 16 v -2 h 8 v -2 h -8 v -2 h -2 v 6 h 2 z M 7 9 v 2 H 3 v 2 h 4 v 2 h 2 V 9 H 7 z m 14 4 v -2 H 11 v 2 h 10 z m -6 -4 h 2 V 7 h 4 V 5 h -4 V 3 h -2 v 6 z" />
++</vector>
+diff --git a/packages/SystemUI/res/values/kompakt_eink_controls.xml b/packages/SystemUI/res/values/kompakt_eink_controls.xml
+new file mode 100644
+index 0000000..54071fe
+--- /dev/null
++++ b/packages/SystemUI/res/values/kompakt_eink_controls.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Kompakt: the quick settings button for Kompakt Control, the e-ink controls. -->
++<resources>
++    <item type="id" name="kompakt_eink_controls" />
++    <string name="kompakt_eink_controls">E-ink controls</string>
++</resources>
+-- 
+2.43.0
+

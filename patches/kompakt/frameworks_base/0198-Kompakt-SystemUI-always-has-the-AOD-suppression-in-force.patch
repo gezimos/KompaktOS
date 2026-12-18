@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:00:00 +0100
+Subject: [PATCH] Kompakt: SystemUI always has the AOD suppression in force
+
+SystemUI keeps the AOD suppression as a flag it is sent, and is sent one
+only when a token changes. Two ways left it unsuppressed while the
+Kompakt app's token (kompakt:kind, another sleep screen is chosen) was in
+place, so Android's AOD replaced the sleep screen until the next restart:
+
+- A legacy suppressAmbientDisplay(token, boolean) call sent only the
+  legacy state, with low_light_dream_behavior only the dream bit: false.
+  SystemUI's own in-vehicle detection makes one each time charging stops.
+  Both APIs now send the whole state: a legacy token or the AOD flag.
+- A suppression sent before SystemUI registered, or before CentralSurfaces
+  added its callback (status_bar_connected_displays registers earlier),
+  was lost. StatusBarManagerService sends it again to a status bar that
+  registers, and CommandQueue to a callback added after it.
+---
+diff --git a/services/core/java/com/android/server/power/AmbientDisplaySuppressionController.java b/services/core/java/com/android/server/power/AmbientDisplaySuppressionController.java
+index e6922ae..2e630da 100644
+--- a/services/core/java/com/android/server/power/AmbientDisplaySuppressionController.java
++++ b/services/core/java/com/android/server/power/AmbientDisplaySuppressionController.java
+@@ -111,13 +111,23 @@ public class AmbientDisplaySuppressionController {
+ 
+         try {
+             synchronized (mSuppressionTokens) {
+-                getStatusBar().suppressAmbientDisplay(isSuppressed);
++                getStatusBar().suppressAmbientDisplay(isAodSuppressed());
+             }
+         } catch (RemoteException e) {
+             Slog.e(TAG, "Failed to suppress ambient display", e);
+         }
+     }
+ 
++    /**
++     * Kompakt: what the status bar is told by either API. Each call sends the whole state, so a
++     * legacy call no longer drops an AOD suppression set with flags.
++     */
++    private boolean isAodSuppressed() {
++        return !mSuppressionTokens.isEmpty()
++                || (calculateSuppression() & PowerManager.FLAG_AMBIENT_SUPPRESSION_AOD)
++                        == PowerManager.FLAG_AMBIENT_SUPPRESSION_AOD;
++    }
++
+     /**
+      * Suppresses ambient display.
+      *
+@@ -144,9 +154,7 @@ public class AmbientDisplaySuppressionController {
+ 
+         try {
+             synchronized (mSuppressionTokens) {
+-                getStatusBar().suppressAmbientDisplay(
+-                        (currentSuppression & PowerManager.FLAG_AMBIENT_SUPPRESSION_AOD)
+-                                == PowerManager.FLAG_AMBIENT_SUPPRESSION_AOD);
++                getStatusBar().suppressAmbientDisplay(isAodSuppressed());
+             }
+         } catch (RemoteException e) {
+             Slog.e(TAG, "Failed to suppress ambient display", e);
+diff --git a/services/core/java/com/android/server/statusbar/StatusBarManagerService.java b/services/core/java/com/android/server/statusbar/StatusBarManagerService.java
+index b448523..02a4354 100644
+--- a/services/core/java/com/android/server/statusbar/StatusBarManagerService.java
++++ b/services/core/java/com/android/server/statusbar/StatusBarManagerService.java
+@@ -190,6 +190,8 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
+     private final Handler mHandler = new Handler();
+     private NotificationDelegate mNotificationDelegate;
+     private volatile IStatusBar mBar;
++    // Kompakt: the AOD suppression last sent, sent again to a status bar that registers later.
++    private volatile boolean mKompaktAodSuppressed;
+     private final ArrayMap<String, StatusBarIcon> mIcons = new ArrayMap<>();
+ 
+     // for disabling the status bar
+@@ -1800,6 +1802,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
+         mBar = bar;
+         mDeathRecipient.linkToDeath();
+         notifyBarAttachChanged();
++        kompaktResendAodSuppression(bar);
+         final ArrayMap<String, StatusBarIcon> icons;
+         synchronized (mIcons) {
+             icons = new ArrayMap<>(mIcons);
+@@ -1824,6 +1827,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
+         mBar = bar;
+         mDeathRecipient.linkToDeath();
+         notifyBarAttachChanged();
++        kompaktResendAodSuppression(bar);
+ 
+         synchronized (mLock) {
+             Map<String, RegisterStatusBarResult> results = new HashMap<>();
+@@ -2301,6 +2305,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
+         enforceStatusBarService();
+         enforceValidCallingUser();
+ 
++        mKompaktAodSuppressed = suppress;
+         IStatusBar bar = mBar;
+         if (bar != null) {
+             try {
+@@ -2310,6 +2315,18 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
+         }
+     }
+ 
++    /**
++     * Kompakt: a status bar registering after the AOD was suppressed is told so; it starts out
++     * not suppressed and the suppression is sent only when it changes.
++     */
++    private void kompaktResendAodSuppression(IStatusBar bar) {
++        if (!mKompaktAodSuppressed) return;
++        try {
++            bar.suppressAmbientDisplay(true);
++        } catch (RemoteException ex) {
++        }
++    }
++
+     private void checkCallingUidPackage(String packageName, int callingUid, int userId) {
+         int packageUid = mPackageManagerInternal.getPackageUid(packageName, 0, userId);
+         if (UserHandle.getAppId(callingUid) != UserHandle.getAppId(packageUid)) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java b/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
+index 1fbed91..e8d83a7 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/CommandQueue.java
+@@ -204,6 +204,8 @@ public class CommandQueue extends IStatusBar.Stub implements
+     private final Handler mHandler = new H(Looper.getMainLooper());
+     /** A map of display id - disable flag pair */
+     private final SparseArray<Pair<Integer, Integer>> mDisplayDisabled = new SparseArray<>();
++    // Kompakt: the AOD suppression last handed out, for callbacks added after it. Main thread.
++    private boolean mKompaktAodSuppressed;
+     /**
+      * The last ID of the display where IME window for which we received setImeWindowStatus
+      * event.
+@@ -637,6 +639,10 @@ public class CommandQueue extends IStatusBar.Stub implements
+             int disabled2 = getDisabled2(displayId);
+             callbacks.disable(displayId, disabled1, disabled2, false /* animate */);
+         }
++        // Kompakt: the suppression is sent once, when it changes; a callback added later gets it too.
++        if (mKompaktAodSuppressed) {
++            callbacks.suppressAmbientDisplay(true);
++        }
+     }
+ 
+     @Override
+@@ -1957,6 +1963,7 @@ public class CommandQueue extends IStatusBar.Stub implements
+                     }
+                     break;
+                 case MSG_SUPPRESS_AMBIENT_DISPLAY:
++                    mKompaktAodSuppressed = (boolean) msg.obj;
+                     for (Callbacks callbacks: mCallbacks) {
+                         callbacks.suppressAmbientDisplay((boolean) msg.obj);
+                     }
+-- 
+2.43.0
+

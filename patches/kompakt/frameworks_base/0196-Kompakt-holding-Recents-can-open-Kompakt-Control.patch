@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 02:00:00 +0100
+Subject: [PATCH] Kompakt: holding Recents can open Kompakt Control
+
+With Settings.Secure kompakt_recents_long_press_qs at 3 (Kompakt app,
+Settings, Recents key), holding Recents (or tapping it, swapped by 0195)
+starts Kompakt Control, the e-ink controls of com.kompakt.service, with no
+animation and no starting window. Started again, Kompakt Control closes.
+---
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 9b1ddd6..1b1b7e9 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -709,6 +709,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private boolean mKompaktRecentsLongPressQs;
+     // Kompakt: a tap does what holding does, and holding opens Recents (Kompakt app, Settings).
+     private boolean mKompaktRecentsSwap;
++    // Kompakt: holding Recents opens Kompakt Control, the e-ink controls (Kompakt app, Settings).
++    private boolean mKompaktRecentsLongPressControl;
+     // Kompakt: the notification shade has focus on the default display, so it is open.
+     private volatile boolean mKompaktShadeFocused;
+     // Kompakt: a lock keeps a reading app's page that the volume keys turn (the Kompakt app sets it).
+@@ -1784,13 +1786,34 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             return;
+         }
+         cancelPreloadRecentApps();
+-        if (mKompaktRecentsLongPressQs) {
++        if (mKompaktRecentsLongPressControl) {
++            kompaktToggleControl();
++        } else if (mKompaktRecentsLongPressQs) {
+             kompaktToggleQuickSettings();
+         } else {
+             kompaktToggleNotifications();
+         }
+     }
+ 
++    /** Kompakt: Kompakt Control for the app in front; started again, it closes (CONTROL_TOGGLE). */
++    private void kompaktToggleControl() {
++        if (!isUserSetupComplete()) {
++            return;
++        }
++        final Intent intent = new Intent()
++                .setClassName("com.kompakt.service", "com.kompakt.service.controls.ControlsActivity")
++                .putExtra("com.kompakt.service.extra.CONTROL_TOGGLE", true)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
++        // No animation and no starting window: the panel goes straight to Kompakt Control.
++        final ActivityOptions options = ActivityOptions.makeCustomAnimation(mContext, 0, 0);
++        options.setDisableStartingWindow(true);
++        try {
++            mContext.startActivityAsUser(intent, options.toBundle(), UserHandle.CURRENT);
++        } catch (ActivityNotFoundException e) {
++            Slog.w(TAG, "Kompakt Control not found");
++        }
++    }
++
+     private void assistPress() {
+         if (!keyguardOn() && mAssistPressAction != Action.NOTHING) {
+             if (mAssistPressAction != Action.APP_SWITCH) {
+@@ -3473,6 +3496,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
+         mKompaktRecentsSwap = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_recents_swap", 0, UserHandle.USER_CURRENT) == 1;
++        mKompaktRecentsLongPressControl = Settings.Secure.getIntForUser(resolver,
++                "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 3;
+         mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_reader_keys", 0, UserHandle.USER_CURRENT) != 0;
+ 
+-- 
+2.43.0
+

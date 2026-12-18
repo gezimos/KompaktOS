@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 12:00:00 +0100
+Subject: [PATCH] Kompakt: the Recents key opens Kompakt Switcher
+
+SystemUI hands the Recents key to the launcher service of the recents
+component. It now binds Kompakt Switcher, in the Kompakt app, instead
+of Launcher3's Recents, which held 120 MB while showing and 58 MB in the
+background on a phone where Launcher3 is rarely Home.
+
+Kompakt app, Settings, Recents writes kompakt_recents = android to go
+back to Launcher3's Recents, after a restart. Only SystemUI's binding
+changes: config_recentsComponentName stays Launcher3's, because the
+package manager grants the recents package its task permissions from
+that value at boot.
+---
+ packages/SystemUI/src/com/android/systemui/LauncherProxyService.java | 31 +++++++++++++++++++++++++++++--
+ 1 file changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/LauncherProxyService.java b/packages/SystemUI/src/com/android/systemui/LauncherProxyService.java
+--- a/packages/SystemUI/src/com/android/systemui/LauncherProxyService.java
++++ b/packages/SystemUI/src/com/android/systemui/LauncherProxyService.java
+@@ -69,6 +69,7 @@
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.os.UserManager;
++import android.provider.Settings;
+ import android.util.Log;
+ import android.view.Display;
+ import android.view.DisplayInfo;
+@@ -847,8 +848,7 @@
+         mShadeDisplayPolicy = shadeDisplayPolicy;
+         mUserTracker = userTracker;
+         mConnectionBackoffAttempts = 0;
+-        mRecentsComponentName = ComponentName.unflattenFromString(context.getString(
+-                com.android.internal.R.string.config_recentsComponentName));
++        mRecentsComponentName = kompaktRecentsComponent(context);
+         mQuickStepIntent = new Intent(ACTION_QUICKSTEP)
+                 .setPackage(mRecentsComponentName.getPackageName());
+         mPerDisplaySysUiStateRepository = perDisplaySysUiStateRepository;
+@@ -1398,7 +1398,36 @@
+             Log.e(TAG_OPS, "Failed to call onNavigationBarLumaSamplingEnabled()", e);
+         }
+     }
++
++    // Kompakt: Settings.Secure, written by the Kompakt app: "android" is Android's Recents.
++    private static final String KOMPAKT_RECENTS = "kompakt_recents";
++    private static final String KOMPAKT_SWITCHER =
++            "com.kompakt.service/com.kompakt.service.switcher.SwitcherActivity";
+ 
++    /**
++     * Kompakt: the Recents key opens Kompakt Switcher, or Android's Recents when the Kompakt app
++     * picks it. Only SystemUI binds it: the config stays Android's, so Launcher3 keeps the
++     * permissions it holds as the recents package. Read once, as the config was.
++     */
++    private static ComponentName kompaktRecentsComponent(Context context) {
++        final ComponentName android = ComponentName.unflattenFromString(context.getString(
++                com.android.internal.R.string.config_recentsComponentName));
++        if ("android".equals(Settings.Secure.getString(context.getContentResolver(),
++                KOMPAKT_RECENTS))) {
++            return android;
++        }
++        final ComponentName switcher = ComponentName.unflattenFromString(KOMPAKT_SWITCHER);
++        // The same lookup updateEnabledState() makes, once, before the first unlock: if that
++        // would not find the switcher, the key would open nothing, so keep Android's.
++        final Intent quickStep = new Intent(ACTION_QUICKSTEP)
++                .setPackage(switcher.getPackageName());
++        if (context.getPackageManager().resolveService(quickStep, MATCH_SYSTEM_ONLY) == null) {
++            Log.w(TAG_OPS, "Kompakt Switcher missing, Recents stays Android's");
++            return android;
++        }
++        return switcher;
++    }
++
+     private void updateEnabledState() {
+         final int currentUser = mUserTracker.getUserId();
+         mIsEnabled = mContext.getPackageManager().resolveServiceAsUser(mQuickStepIntent,
+-- 
+2.56.0
+

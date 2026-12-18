@@ -103,7 +103,8 @@
     <string name="battery_hysteresis">Resume a little lower</string>
     <string name="battery_limit_unavailable">The charge limit is not available on this build.</string>
     <string name="key_vibration">Key vibration</string>
-    <string name="recents_long_press_qs">Hold Recents for quick settings</string>
+    <string name="long_press_shade">Notification shade</string>
+    <string name="long_press_qs">Quick settings</string>
     <string name="power_torch_row">Power button light</string>
     <string name="power_torch_cold">Cold</string>
     <string name="power_torch_warm">Warm</string>
@@ -136,6 +137,7 @@
     <string name="finger_act_off">Nothing</string>
     <string name="finger_act_enter">Enter</string>
     <string name="finger_act_recents">Recent apps</string>
+    <string name="finger_act_controls">E-ink controls</string>
     <string name="finger_act_refresh">Refresh the screen</string>
     <string name="finger_act_shade">Notifications</string>
     <string name="finger_act_qs">Quick settings</string>
@@ -189,7 +191,6 @@
     <string name="offline_extra_note">Turned off by the switch</string>
     <string name="advanced_short">E-ink tuning, frame rate, diagnostics</string>
     <string name="offline_camera_note">Cut off while the switch is on</string>
-    <string name="recents_long_press_qs_note">Long press opens quick settings</string>
     <string name="battery_cycles_short">Full charges so far</string>
     <string name="battery_health_short">Capacity left, against new</string>
     <string name="battery_capacity_short">Now, and when new</string>
@@ -341,4 +342,53 @@
     <string name="volume_booster">Volume booster</string>
     <string name="volume_booster_short">Louder, with a faint hiss</string>
     <string name="volume_booster_note">Makes the speaker louder. While a sound plays, the speaker\'s amplifier adds a faint hiss, which stops as soon as the sound ends.\n\nTurn it off for a quieter speaker with no hiss. Ringtones, alarms and speakerphone calls get quieter too. Headphones and the earpiece are not affected.</string>
+
+    <!-- Kompakt Switcher, what the Recents key opens (switcher/). -->
+    <string name="switcher_label">Kompakt Switcher</string>
+    <string name="controls_label">Kompakt Control</string>
+    <string name="controls_quick_settings">Quick settings</string>
+    <string name="tab_recents">Recents</string>
+    <string name="tab_controls">Controls</string>
+    <string name="switcher_clear_all">Clear all</string>
+    <string name="switcher_fast_speed">Fast</string>
+    <string name="switcher_text_speed">Text</string>
+    <string name="switcher_pushes">Speed %1$d</string>
+    <string name="switcher_close">Close %1$s</string>
+    <string name="switcher_empty">No recent apps</string>
+    <string name="switcher_now">Now</string>
+    <string name="switcher_master">Master</string>
+    <string name="switcher_all_apps">All apps</string>
+    <string name="switcher_all_apps_short">Every app, and its App info</string>
+    <string name="switcher_battery">Battery usage</string>
+    <string name="switcher_battery_short">What used the battery</string>
+    <string name="switcher_speedguard_short">Closes apps left in the background</string>
+    <string name="switcher_running">Running services</string>
+    <string name="switcher_running_short">What runs in the background now</string>
+    <string name="switcher_kompakt_app">Kompakt app</string>
+    <string name="switcher_kompakt_app_short">Display, Offline, SpeedGuard and Settings</string>
+    <string name="switcher_newest_top">Newest at the top</string>
+    <string name="switcher_newest_top_short">Off, the newest is at the bottom</string>
+    <!-- The spark before the newest app's time. -->
+    <string name="switcher_most_recent">Most recent</string>
+    <!-- Two lines in the tile, as Invert colours wraps to. -->
+    <string name="switcher_ink_short">Force\nB&amp;W</string>
+    <!-- Kompakt app, Settings: what the Recents key opens. -->
+    <string name="recents_key_row">Recents key</string>
+    <string name="recents_key_hold_qs">Hold: quick settings</string>
+    <string name="recents_key_hold_shade">Hold: notifications</string>
+    <string name="recents_key_tap_qs">Tap: quick settings</string>
+    <string name="recents_key_tap_shade">Tap: notifications</string>
+    <string name="recents_key_hold">Hold</string>
+    <string name="recents_key_tap">Tap</string>
+    <string name="recents_swap">Swap tap and hold</string>
+    <string name="recents_swap_note_qs">Tap for quick settings, hold for Recents</string>
+    <string name="recents_swap_note_shade">Tap for notifications, hold for Recents</string>
+    <string name="recents_swap_note_control">Tap for e-ink controls, hold for Recents</string>
+    <string name="recents_key_hold_control">Hold: e-ink controls</string>
+    <string name="recents_key_tap_control">Tap: e-ink controls</string>
+    <string name="recents_kompakt">Kompakt Switcher</string>
+    <string name="recents_value_kompakt">Kompakt</string>
+    <string name="recents_android">Android</string>
+    <string name="recents_note">Kompakt Switcher lists your open apps. Android\'s Recents shows a preview of each app and uses more memory; a change between them takes effect when the phone restarts.\n\nHolding the key opens the notification shade, quick settings or the e-ink controls. Swap tap and hold, under the Recents key in Settings, opens that with a tap and Recents with a hold.</string>
+    <string name="restart_now">Restart now</string>
 </resources>

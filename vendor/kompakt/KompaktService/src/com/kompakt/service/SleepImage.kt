@@ -173,6 +173,24 @@ object SleepImage {
         }
     }
 
+    /** A sleep app's own settings screen: its SETTINGS action, else its launcher entry. */
+    fun settingsIntent(c: Context, pkg: String): Intent? {
+        val settings = Intent(ACTION_SETTINGS).setPackage(pkg)
+        if (c.packageManager.resolveActivity(settings, 0) != null) return settings
+        return c.packageManager.getLaunchIntentForPackage(pkg)
+    }
+
+    /** Where the sleep screen is set: Kompakt Sleep, else the one sleep app; null when several are to be picked from. */
+    fun settingsIntent(c: Context): Intent? {
+        val apps = candidates(c)
+        val pkg = when {
+            OFFICIAL in apps -> OFFICIAL
+            apps.size <= 1 -> app(c)
+            else -> null
+        } ?: return null
+        return settingsIntent(c, pkg)
+    }
+
     /**
      * Blocking: another sleep app draws Dynamic, or none (removed: Kompakt Sleep again). Its
      * picture replaces the last one's when it sends one. Android's AOD stays the choice if it was.

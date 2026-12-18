@@ -70,6 +70,12 @@ the boot and vendor images from
   185 times a second, using over half of the processor until the next restart.
   It now gives up on the request and tries again only when something asks for
   the fingerprint. `patches/kompakt/frameworks_base/0177`.
+- **You feel a fingerprint unlock or rejection.** Android's buzzes for them
+  are built from 5 to 10 ms steps, which this phone's motor barely plays, so an
+  unlock was a 35 ms twitch. An unlock is now one 75 ms buzz, and a rejection
+  is three 55 ms pulses; the PIN pad and the fingerprint prompts in apps use
+  the same ones.
+  `patches/kompakt/frameworks_libs_systemui/0001`.
 
 ### Sleep screen
 
@@ -458,6 +464,33 @@ the boot and vendor images from
 
 ### Launchers
 
+- **The Recents key opens Kompakt Switcher.** A screen of the Kompakt app
+  instead of Launcher3's Recents, which held 120 MB while open and 58 MB in the
+  background on a phone where Launcher3 is rarely Home. Recents lists the open
+  apps, newest at the bottom or, with Newest at the top in its ⋮ menu, at the
+  top, marked with a spark, in pages that fill the screen: a tap opens, the X
+  or a sideways swipe closes, a long press opens App info, a swipe up or down
+  turns the page, and Close all apps ends the list. Controls has
+  the e-ink mode, dither pattern, invert and force black & white for the app you
+  came from, or the master mode and pattern for everywhere. Settings opens the
+  Kompakt app, SpeedGuard and the sleep screen. Only SystemUI's binding
+  changes: `config_recentsComponentName` stays Launcher3's, so it keeps the task
+  permissions the package manager grants the recents package. Kompakt app,
+  Settings, Recents brings Android's back after a restart.
+  `patches/kompakt/frameworks_base/0192`, `vendor/kompakt/KompaktService`
+  (`switcher/`, `KompaktScreen.kt`).
+- **Holding Recents opens the notification shade.** Kompakt app, Settings,
+  Recents key picks what holding it opens: the notification shade (the
+  default), quick settings or Kompakt Control; Swap tap and hold puts that on
+  a tap and Recents on a hold. Holding it again closes the shade. The
+  fingerprint gestures can open Kompakt Control too.
+  `patches/kompakt/frameworks_base/0193`, `0195`, `0196`,
+  `vendor/kompakt/KompaktService` (`FingerScroll.kt`).
+- **Kompakt Control from Quick Settings.** A button beside the edit pencil
+  opens the e-ink mode, dither pattern, invert and force black & white for the
+  app the shade was pulled over. Settings moves beside the power button.
+  `patches/kompakt/frameworks_base/0194`, `vendor/kompakt/KompaktService`
+  (`controls/`).
 - **Katapult and inkOS get their permissions once.** The two bundled
   launchers get their runtime permissions, notification access, their
   accessibility service, usage access, modify system settings and install

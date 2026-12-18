@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 01:30:00 +0100
+Subject: [PATCH] Kompakt: Recents can swap its tap and its hold
+
+With Settings.Secure kompakt_recents_swap at 1 (Kompakt app, Settings,
+Recents key), a tap on Recents opens what holding it opens (quick settings
+or the notification shade, 0193) and holding it opens Recents. Unset, the
+key works as before.
+---
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index ddbab6e..9b1ddd6 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -707,6 +707,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private Action mAppSwitchLongPressAction;
+     // Kompakt: holding Recents opens quick settings, else the notification shade (Kompakt app, Settings).
+     private boolean mKompaktRecentsLongPressQs;
++    // Kompakt: a tap does what holding does, and holding opens Recents (Kompakt app, Settings).
++    private boolean mKompaktRecentsSwap;
+     // Kompakt: the notification shade has focus on the default display, so it is open.
+     private volatile boolean mKompaktShadeFocused;
+     // Kompakt: a lock keeps a reading app's page that the volume keys turn (the Kompakt app sets it).
+@@ -1060,6 +1062,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     UserHandle.USER_ALL);
+             resolver.registerContentObserver(Settings.Secure.getUriFor(
+                     "kompakt_recents_long_press_qs"), false, this, UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.Secure.getUriFor(
++                    "kompakt_recents_swap"), false, this, UserHandle.USER_ALL);
+             resolver.registerContentObserver(Settings.Secure.getUriFor(
+                     "kompakt_reader_keys"), false, this, UserHandle.USER_ALL);
+             resolver.registerContentObserver(LineageSettings.System.getUriFor(
+@@ -1769,13 +1773,21 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         // Kompakt: in place of the LineageOS long-press action, quick settings or the notification
+         // shade, and holding again closes it.
+         if (!keyguardOn()) {
+-            cancelPreloadRecentApps();
+             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, "Recents - Long Press");
+-            if (mKompaktRecentsLongPressQs) {
+-                kompaktToggleQuickSettings();
+-            } else {
+-                kompaktToggleNotifications();
+-            }
++            kompaktRecentsShade();
++        }
++    }
++
++    /** Kompakt: quick settings or the notification shade, as the Kompakt app sets it; again closes it. */
++    private void kompaktRecentsShade() {
++        if (keyguardOn()) {
++            return;
++        }
++        cancelPreloadRecentApps();
++        if (mKompaktRecentsLongPressQs) {
++            kompaktToggleQuickSettings();
++        } else {
++            kompaktToggleNotifications();
+         }
+     }
+ 
+@@ -3122,10 +3134,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             }
+             switch (event.getType()) {
+                 case SINGLE_KEY_GESTURE_TYPE_PRESS:
+-                    appSwitchPress();
++                    // Kompakt: swapped, a tap opens the shade and holding opens Recents.
++                    if (mKompaktRecentsSwap) {
++                        kompaktRecentsShade();
++                    } else {
++                        appSwitchPress();
++                    }
+                     break;
+                 case SINGLE_KEY_GESTURE_TYPE_LONG_PRESS:
+-                    appSwitchLongPress();
++                    if (mKompaktRecentsSwap) {
++                        if (!keyguardOn()) {
++                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
++                                    "Recents - Long Press");
++                        }
++                        appSwitchPress();
++                    } else {
++                        appSwitchLongPress();
++                    }
+                     break;
+             }
+         }
+@@ -3446,6 +3471,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 mAppSwitchLongPressAction);
+         mKompaktRecentsLongPressQs = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
++        mKompaktRecentsSwap = Settings.Secure.getIntForUser(resolver,
++                "kompakt_recents_swap", 0, UserHandle.USER_CURRENT) == 1;
+         mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_reader_keys", 0, UserHandle.USER_CURRENT) != 0;
+ 
+-- 
+2.43.0
+

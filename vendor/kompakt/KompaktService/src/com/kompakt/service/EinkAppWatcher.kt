@@ -9,6 +9,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import com.kompakt.service.controls.ControlsActivity
+import com.kompakt.service.switcher.SwitcherActivity
 
 /** Per-app e-ink modes, driven by the system's own task stack callback. */
 object EinkAppWatcher {
@@ -56,12 +58,30 @@ object EinkAppWatcher {
         handler?.postDelayed({ check() }, SETTLE_MS)
     }
 
+    /**
+     * Kompakt Control changed what [pkg] shows: apply it now. [top] skips it, as it skips Kompakt
+     * Switcher, so on return [pkg] would be no change and nothing would be applied.
+     * [flash] flushes the panel when the mode changed, as the e-ink tiles do.
+     */
+    fun reapply(pkg: String, flash: Boolean) {
+        handler?.post {
+            last = pkg
+            foreground = pkg
+            apply(pkg, master = true, flash = flash)
+        }
+    }
+
     private fun check() {
         pending = false
         val pkg = top() ?: return
         if (pkg == last) return
         last = pkg
         foreground = pkg
+        apply(pkg)
+    }
+
+    /** Everything the app in front decides; [master] also sets the master mode while per-app modes are off. */
+    private fun apply(pkg: String, master: Boolean = false, flash: Boolean = false) {
         // SpeedGuard: an app held closed is free again once it is opened.
         BackgroundGuard.opened(pkg)
         // E-reader mode: the driver waits for SystemUI's page while a reading app is in front.
@@ -71,8 +91,11 @@ object EinkAppWatcher {
         // Before the mode: a mode change repaints the whole screen, in the new pattern.
         Eink.usePattern(context, pkg)
 
-        if (!Prefs.perAppEnabled(context)) return
-        val mode = Prefs.appMode(context, pkg)
+        val mode = when {
+            Prefs.perAppEnabled(context) -> Prefs.appMode(context, pkg)
+            master -> Prefs.mode(context)
+            else -> return
+        }
         // Skip an unchanged mode: writing waveform_mode forces a full repaint.
         if (mode == Eink.applied) {
             Log.i(Sysfs.TAG, "eink: $pkg -> $mode (unchanged)")
@@ -80,6 +103,7 @@ object EinkAppWatcher {
         }
         Log.i(Sysfs.TAG, "eink: $pkg -> $mode")
         Eink.setMode(mode)
+        if (flash) Flash.show(context)
     }
 
     private fun topTask(): RunningTaskInfo? = try {
@@ -89,10 +113,12 @@ object EinkAppWatcher {
         null
     }
 
-    /** The top task's app; Recents draws over an app and is not one. */
+    /** The top task's app; Recents, Kompakt Switcher and Kompakt Control show over an app and are not one. */
     private fun top(): String? {
-        val task = topTask()
-        return if (task == null || task.activityType == WindowConfiguration.ACTIVITY_TYPE_RECENTS) null
-        else task.topActivity?.packageName
+        val task = topTask() ?: return null
+        if (task.activityType == WindowConfiguration.ACTIVITY_TYPE_RECENTS) return null
+        val shown = task.topActivity?.className
+        if (shown == SwitcherActivity::class.java.name || shown == ControlsActivity::class.java.name) return null
+        return task.topActivity?.packageName
     }
 }

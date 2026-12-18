@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 22:30:00 +0100
+Subject: [PATCH] Kompakt: holding Recents can open the notification shade
+
+Holding Recents opens the notification shade, or quick settings when
+Settings.Secure kompakt_recents_long_press_qs is 1 (Kompakt app, Settings,
+Hold Recents). Unset, it is the notification shade. Holding it again closes
+the shade, as 0110 does for quick settings. The LineageOS long-press action
+is no longer used for this key.
+---
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 392f1a0..ddbab6e 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -705,7 +705,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private Action mAssistLongPressAction;
+     private Action mAppSwitchPressAction;
+     private Action mAppSwitchLongPressAction;
+-    // Kompakt: holding Recents opens quick settings (Kompakt app, Settings).
++    // Kompakt: holding Recents opens quick settings, else the notification shade (Kompakt app, Settings).
+     private boolean mKompaktRecentsLongPressQs;
+     // Kompakt: the notification shade has focus on the default display, so it is open.
+     private volatile boolean mKompaktShadeFocused;
+@@ -1766,26 +1766,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     }
+ 
+     private void appSwitchLongPress() {
+-        if (mKompaktRecentsLongPressQs) {
+-            if (!keyguardOn()) {
+-                cancelPreloadRecentApps();
+-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, "Recents - Long Press");
++        // Kompakt: in place of the LineageOS long-press action, quick settings or the notification
++        // shade, and holding again closes it.
++        if (!keyguardOn()) {
++            cancelPreloadRecentApps();
++            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, "Recents - Long Press");
++            if (mKompaktRecentsLongPressQs) {
+                 kompaktToggleQuickSettings();
++            } else {
++                kompaktToggleNotifications();
+             }
+-            return;
+-        }
+-        if (!keyguardOn() && mAppSwitchLongPressAction != Action.NOTHING) {
+-            if (mAppSwitchLongPressAction != Action.APP_SWITCH) {
+-                cancelPreloadRecentApps();
+-            }
+-
+-            long now = SystemClock.uptimeMillis();
+-            KeyEvent event = new KeyEvent(now, now, KeyEvent.ACTION_DOWN,
+-                    KeyEvent.KEYCODE_APP_SWITCH, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+-                    KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD);
+-
+-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, "Recents - Long Press");
+-            performKeyAction(mAppSwitchLongPressAction, event);
+         }
+     }
+ 
+@@ -2305,6 +2295,22 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+     }
+ 
++    /** Kompakt: open the notification shade, or close the shade when it is already open. */
++    private void kompaktToggleNotifications() {
++        IStatusBarService statusBarService = getStatusBarService();
++        if (isUserSetupComplete() && statusBarService != null) {
++            try {
++                if (kompaktShadeFocused()) {
++                    statusBarService.collapsePanels();
++                } else {
++                    statusBarService.expandNotificationsPanel();
++                }
++            } catch (RemoteException e) {
++                // do nothing.
++            }
++        }
++    }
++
+     /** Kompakt: an expanded shade takes focus (it handles Back), a collapsed one never does. */
+     private boolean kompaktShadeFocused() {
+         return mKompaktShadeFocused;
+@@ -3100,7 +3106,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+         @Override
+         boolean supportLongPress() {
+-            return mKompaktRecentsLongPressQs || mAppSwitchLongPressAction != Action.NOTHING;
++            // Kompakt: the long press always opens a shade.
++            return true;
+         }
+ 
+         @Override
+@@ -3438,7 +3445,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 LineageSettings.System.KEY_APP_SWITCH_LONG_PRESS_ACTION,
+                 mAppSwitchLongPressAction);
+         mKompaktRecentsLongPressQs = Settings.Secure.getIntForUser(resolver,
+-                "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) != 0;
++                "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
+         mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,
+                 "kompakt_reader_keys", 0, UserHandle.USER_CURRENT) != 0;
+ 
+-- 
+2.43.0
+

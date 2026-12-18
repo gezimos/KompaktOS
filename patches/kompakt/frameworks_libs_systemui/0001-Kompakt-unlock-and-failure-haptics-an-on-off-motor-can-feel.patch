@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 12:30:00 +0100
+Subject: [PATCH] Kompakt: unlock and failure haptics an on/off motor can feel
+
+The Kompakt's vibrator has no amplitude control and no primitives, so
+MSDL plays the fallback waveforms. Those shape a click from 10 ms steps
+of different strength; this motor only switches on and off, so an unlock
+was 5 ms and 30 ms of drive and a failure three 30 ms pulses, barely felt.
+
+UNLOCK (and LOCK) now plays one 75 ms pulse and FAILURE keeps its
+three-pulse rhythm with 55 ms pulses: halfway between the old 30 ms and
+the 119 ms / 80 ms first tried, which were too strong.
+Both are used by fingerprint unlock and rejection, the PIN pad and
+biometric prompts.
+---
+ msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt | 14 ++++----------
+ 1 file changed, 4 insertions(+), 10 deletions(-)
+
+diff --git a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+--- a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
++++ b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+@@ -92,11 +92,8 @@
+                                     delayMillis = 114,
+                                 ),
+                             ),
+-                            VibrationEffect.createWaveform(
+-                                longArrayOf(10, 10, 10, 114, 10, 10, 10, 114, 10, 10, 10),
+-                                intArrayOf(10, 255, 20, 0, 10, 255, 20, 0, 10, 255, 20),
+-                                -1,
+-                            ),
++                            // Kompakt: an on/off motor barely feels 10 ms steps.
++                            VibrationEffect.createWaveform(longArrayOf(0, 55, 114, 55, 114, 55), -1),
+                         )
+                     },
+                 HapticToken.POSITIVE_CONFIRMATION_HIGH_EMPHASIS to
+@@ -158,11 +155,8 @@
+                                     delayMillis = 52,
+                                 ),
+                             ),
+-                            VibrationEffect.createWaveform(
+-                                longArrayOf(5, 52, 10, 10, 10),
+-                                intArrayOf(100, 0, 10, 255, 20),
+-                                -1,
+-                            ),
++                            // Kompakt: an on/off motor barely feels 5-10 ms steps.
++                            VibrationEffect.createWaveform(longArrayOf(0, 75), -1),
+                         )
+                     },
+                 HapticToken.NEUTRAL_CONFIRMATION_HIGH_EMPHASIS to
+-- 
+2.43.0
+

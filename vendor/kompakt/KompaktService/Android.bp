@@ -25,7 +25,11 @@ android_app {
     // Inside the APK, so an update installed over the system copy carries them.
     use_embedded_native_libs: true,
 
-    srcs: ["src/**/*.kt"],
+    // The aidl is SystemUI's launcher proxy, the part Kompakt Switcher answers.
+    srcs: ["src/**/*.kt", "src/**/*.aidl"],
+    aidl: {
+        local_include_dirs: ["src"],
+    },
     resource_dirs: ["res"],
     manifest: "AndroidManifest.xml",
 

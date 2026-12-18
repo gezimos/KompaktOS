@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kompakt.service"
     android:sharedUserId="android.uid.system"
-    android:versionCode="459"
+    android:versionCode="474"
     android:versionName="372">
 
     <!-- uid system is what makes the sysfs writes possible at all. -->
@@ -302,6 +302,43 @@
             <meta-data android:name="com.android.settings.summary" android:resource="@string/settings_row_summary" />
             <meta-data android:name="com.android.settings.icon" android:resource="@drawable/ic_settings_row" />
         </activity-alias>
+
+        <!-- Kompakt Switcher: what the Recents key opens. Its own task, never listed in itself. -->
+        <activity
+            android:name=".switcher.SwitcherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.kompakt.service.switcher"
+            android:screenOrientation="portrait"
+            android:label="@string/switcher_label"
+            android:theme="@style/Theme.Kompakt.Switcher" />
+
+        <!-- Kompakt Control: the e-ink controls for the app it opens over. Its own task, never
+             listed. Exported for quick settings' E-ink controls (frameworks_base 0194); only
+             holders of STATUS_BAR_SERVICE, SystemUI, can start it. -->
+        <activity
+            android:name=".controls.ControlsActivity"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.kompakt.service.controls"
+            android:screenOrientation="portrait"
+            android:label="@string/controls_label"
+            android:theme="@style/Theme.Kompakt.Switcher" />
+
+        <!-- The launcher service SystemUI binds for the Recents key (frameworks_base 0192).
+             Direct boot aware: SystemUI looks for it once, before the first unlock, and binds it after. -->
+        <service
+            android:name=".switcher.SwitcherProxyService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE">
+            <intent-filter>
+                <action android:name="android.intent.action.QUICKSTEP_SERVICE" />
+            </intent-filter>
+        </service>
 
         <!-- Before the first unlock: the modem follows the offline switch. -->
         <service

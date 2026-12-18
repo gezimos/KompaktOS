@@ -22,4 +22,11 @@
         <!-- The status bar shows Settings' white header through this window, so dark icons. -->
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!-- Kompakt Switcher: no preview window and no animation, so it shows in one paint.
+         The parent resolves per mode, so night gets the night Theme.Kompakt. -->
+    <style name="Theme.Kompakt.Switcher" parent="@style/Theme.Kompakt">
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>
