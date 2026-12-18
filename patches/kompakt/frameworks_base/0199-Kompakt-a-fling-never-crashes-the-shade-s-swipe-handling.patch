@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:00:00 +0200
+Subject: [PATCH] Kompakt: a fling never crashes the shade's swipe handling
+
+NestedDraggable asserted that a fling's scroll (NestedScrollSource.SideEffect)
+only reaches it while no drag from a nested scrollable is in progress.
+On this phone that does not hold:
+
+- The Quick Settings shade stays composed while it is closed (0179), so a
+  fling in its scrolling column is not cancelled when the shade closes.
+- The shade closes instantly, so a swipe up can finish closing it before
+  the finger lifts. The window is then hidden, Compose pauses its frames,
+  and the column's fling waits.
+- The next pull-down shows the window again and the fling resumes inside
+  that new drag, which failed the check and crashed SystemUI.
+
+Android 17 removed this check: a fling's scroll is ignored whatever the
+nested drag state. This is that change, backported unchanged.
+---
+ .../core/src/com/android/compose/gesture/NestedDraggable.kt      | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt b/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
+index 26887d3..8d88900 100644
+--- a/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
++++ b/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
+@@ -607,7 +607,6 @@ private class NestedDraggableNode(
+         source: NestedScrollSource,
+     ): Offset {
+         if (source == NestedScrollSource.SideEffect) {
+-            check(nestedScrollController == null)
+             return Offset.Zero
+         }
+ 
