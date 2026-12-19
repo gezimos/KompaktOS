@@ -439,9 +439,10 @@ class SwitcherActivity : PanelScreen() {
                     when {
                         mode == 1 && r != null && t != null && gone(dx, tracker.xVelocity, r.width) -> close(t)
                         mode == 1 -> swipe(null, 0f)
-                        // Up shows older apps, down newer ones, as a reader turns pages.
-                        mode == 2 && dy < -dp(40) -> turn(+1)
-                        mode == 2 && dy > dp(40) -> turn(-1)
+                        // A swipe toward the older apps shows them: up with the newest at the
+                        // bottom, down with Newest at the top.
+                        mode == 2 && abs(dy) > dp(40) ->
+                            turn(if ((dy < 0) != Prefs.recentsNewestTop(context)) +1 else -1)
                         mode == 0 && !held && t != null && crossDown -> close(t)
                         mode == 0 && !held && t != null -> open(t)
                     }
