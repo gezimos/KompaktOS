@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 19:00:00 +0200
+Subject: [PATCH] Kompakt: dragging a tile scrolls the tile editor only at its
+ edges
+
+Picking up a tile in the third or fourth row of the tile editor scrolled
+it to the end, unless the list was already scrolled a little.
+
+The editor scrolls while a tile is dragged near the top or bottom of its
+scrolling area. It measured the drag from the top of the window but
+compared it with the height of the scrolling area, which starts lower:
+under the panel's offset and the editor's title bar. On this phone that
+gap put the lower rows inside the bottom edge before the drag moved.
+
+The drag is now measured from the top of the scrolling area.
+
+---
+ .../qs/panels/ui/compose/infinitegrid/EditTile.kt  | 25 ++++++++++++----------
+ 1 file changed, 14 insertions(+), 11 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/EditTile.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/EditTile.kt
+index 414cd2d..68fb87e 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/EditTile.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/EditTile.kt
+@@ -406,6 +406,8 @@ fun DefaultEditTileGrid(
+     onEditAction: (EditAction) -> Unit = {},
+ ) {
+     val selectionState = rememberSelectionState()
++    // Kompakt: where the scrolling area starts in the window; a drag is measured from the window.
++    var viewportTop by remember { mutableStateOf(0f) }
+ 
+     LaunchedEffect(selectionState.placementEvent) {
+         selectionState.placementEvent?.let { event ->
+@@ -455,7 +457,7 @@ fun DefaultEditTileGrid(
+         CompositionLocalProvider(
+             LocalOverscrollFactory provides rememberOffsetOverscrollEffectFactory()
+         ) {
+-            AutoScrollGrid(listState, scrollState, innerPadding)
++            AutoScrollGrid(listState, scrollState, innerPadding) { viewportTop }
+ 
+             LaunchedEffect(listState.dragType) {
+                 // Only scroll to the top when adding a new tile, not when reordering existing ones
+@@ -470,6 +472,7 @@ fun DefaultEditTileGrid(
+                 innerPadding = innerPadding,
+                 scrollState = scrollState,
+                 onEditAction = onEditAction,
++                onViewportTop = { viewportTop = it },
+             ) {
+                 // Kompakt: the hint sits close under the title, not centred in 48dp of air.
+                 CurrentTilesGridHeader(
+@@ -508,6 +511,7 @@ private fun EditModeScrollableColumn(
+     innerPadding: PaddingValues,
+     scrollState: ScrollState,
+     onEditAction: (EditAction) -> Unit,
++    onViewportTop: (Float) -> Unit,
+     modifier: Modifier = Modifier,
+     content: @Composable ColumnScope.() -> Unit,
+ ) {
+@@ -520,6 +524,7 @@ private fun EditModeScrollableColumn(
+                 // the top bar
+                 .padding(top = innerPadding.calculateTopPadding())
+                 .clipScrollableContainer(Orientation.Vertical)
++                .onGloballyPositioned { onViewportTop(it.positionInRoot().y) }
+                 .verticalScroll(scrollState)
+                 .dragAndDropRemoveZone(listState) { spec, removalEnabled ->
+                     if (removalEnabled) {
+@@ -543,25 +548,23 @@ private fun AutoScrollGrid(
+     listState: EditTileListState,
+     scrollState: ScrollState,
+     padding: PaddingValues,
++    viewportTop: () -> Float,
+ ) {
+     val density = LocalDensity.current
+-    val (top, bottom) =
+-        remember(density) {
+-            with(density) {
+-                padding.calculateTopPadding().roundToPx() to
+-                    padding.calculateBottomPadding().roundToPx()
+-            }
+-        }
++    val bottom =
++        remember(density) { with(density) { padding.calculateBottomPadding().roundToPx() } }
+     val scrollTarget by
+-        remember(listState, scrollState, top, bottom) {
++        remember(listState, scrollState, bottom) {
+             derivedStateOf {
+                 val position = listState.draggedPosition
+                 if (position.isSpecified) {
+                     // Return the scroll target needed based on the position of the drag movement,
+                     // or null if we don't need to scroll
+-                    val y = position.y.roundToInt()
++                    // Kompakt: from the top of the scrolling area. The window's top sits higher,
++                    // so rows lower down started a scroll to the end.
++                    val y = (position.y - viewportTop()).roundToInt()
+                     when {
+-                        y < AUTO_SCROLL_DISTANCE + top -> 0
++                        y < AUTO_SCROLL_DISTANCE -> 0
+                         y > scrollState.viewportSize - bottom - AUTO_SCROLL_DISTANCE ->
+                             scrollState.maxValue
+                         else -> null
+-- 
+2.43.0
+
