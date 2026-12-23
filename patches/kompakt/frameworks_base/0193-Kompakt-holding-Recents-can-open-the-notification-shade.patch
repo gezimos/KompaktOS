@@ -3,11 +3,11 @@ From: Gezim <gezimos@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 22:30:00 +0100
 Subject: [PATCH] Kompakt: holding Recents can open the notification shade
 
-Holding Recents opens the notification shade, or quick settings when
-Settings.Secure kompakt_recents_long_press_qs is 1 (Kompakt app, Settings,
-Hold Recents). Unset, it is the notification shade. Holding it again closes
-the shade, as 0110 does for quick settings. The LineageOS long-press action
-is no longer used for this key.
+Holding Recents opens quick settings, or the notification shade when
+Settings.Secure kompakt_recents_long_press_qs is 2 (Kompakt app, Settings,
+Recents key) or 0 (quick settings switched off on 1.3). Unset, it is quick
+settings. Holding it again closes the shade, as 0110 does for quick
+settings. The LineageOS long-press action is no longer used for this key.
 ---
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 index 392f1a0..ddbab6e 100644
@@ -95,7 +95,7 @@ index 392f1a0..ddbab6e 100644
                  mAppSwitchLongPressAction);
          mKompaktRecentsLongPressQs = Settings.Secure.getIntForUser(resolver,
 -                "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) != 0;
-+                "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
++                "kompakt_recents_long_press_qs", 1, UserHandle.USER_CURRENT) == 1;
          mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,
                  "kompakt_reader_keys", 0, UserHandle.USER_CURRENT) != 0;
  

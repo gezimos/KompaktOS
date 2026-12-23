@@ -4,7 +4,7 @@ The system image. Each release ships as one full update package together with
 the boot and vendor images from
 [KompaktDevice](https://github.com/gezimos/KompaktDevice), listed per release.
 
-## 1.4 (unreleased)
+## 1.4 (2026-12-24)
 
 ### Security
 
@@ -484,9 +484,9 @@ the boot and vendor images from
   Settings, Recents brings Android's back after a restart.
   `patches/kompakt/frameworks_base/0192`, `vendor/kompakt/KompaktService`
   (`switcher/`, `KompaktScreen.kt`).
-- **Holding Recents opens the notification shade.** Kompakt app, Settings,
-  Recents key picks what holding it opens: the notification shade (the
-  default), quick settings or Kompakt Control; Swap tap and hold puts that on
+- **Holding Recents opens quick settings.** Kompakt app, Settings, Recents
+  key picks what holding it opens: quick settings (the default), the
+  notification shade or Kompakt Control; Swap tap and hold puts that on
   a tap and Recents on a hold. Holding it again closes the shade. The
   fingerprint gestures can open Kompakt Control too.
   `patches/kompakt/frameworks_base/0193`, `0195`, `0196`,

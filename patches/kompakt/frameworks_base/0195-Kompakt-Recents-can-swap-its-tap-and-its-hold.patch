@@ -87,7 +87,7 @@ index ddbab6e..9b1ddd6 100644
 @@ -3446,6 +3471,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  mAppSwitchLongPressAction);
          mKompaktRecentsLongPressQs = Settings.Secure.getIntForUser(resolver,
-                 "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
+                 "kompakt_recents_long_press_qs", 1, UserHandle.USER_CURRENT) == 1;
 +        mKompaktRecentsSwap = Settings.Secure.getIntForUser(resolver,
 +                "kompakt_recents_swap", 0, UserHandle.USER_CURRENT) == 1;
          mKompaktReaderKeys = Settings.Secure.getIntForUser(resolver,

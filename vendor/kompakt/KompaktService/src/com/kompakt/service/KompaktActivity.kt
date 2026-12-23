@@ -924,8 +924,11 @@ class KompaktActivity : KompaktScreen() {
         else -> R.string.power_torch_cold
     })
 
-    /** What holding Recents opens: 1 quick settings, 3 Kompakt Control, anything else (unset too) 2, the shade. */
-    private fun longPressTarget(): Int = when (Settings.Secure.getInt(contentResolver, RECENTS_LONG_PRESS_QS, 0)) {
+    /**
+     * What holding Recents opens: 1 quick settings (unset too), 3 Kompakt Control, anything else 2, the shade.
+     * 0 is 1.3's quick settings switch turned off. The default must match 0193's.
+     */
+    private fun longPressTarget(): Int = when (Settings.Secure.getInt(contentResolver, RECENTS_LONG_PRESS_QS, 1)) {
         1 -> 1
         3 -> 3
         else -> 2

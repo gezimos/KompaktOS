@@ -58,7 +58,7 @@ index 9b1ddd6..1b1b7e9 100644
          if (!keyguardOn() && mAssistPressAction != Action.NOTHING) {
              if (mAssistPressAction != Action.APP_SWITCH) {
 @@ -3473,6 +3496,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
-                 "kompakt_recents_long_press_qs", 0, UserHandle.USER_CURRENT) == 1;
+                 "kompakt_recents_long_press_qs", 1, UserHandle.USER_CURRENT) == 1;
          mKompaktRecentsSwap = Settings.Secure.getIntForUser(resolver,
                  "kompakt_recents_swap", 0, UserHandle.USER_CURRENT) == 1;
 +        mKompaktRecentsLongPressControl = Settings.Secure.getIntForUser(resolver,
