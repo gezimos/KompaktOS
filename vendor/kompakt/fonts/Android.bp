@@ -1,5 +1,5 @@
-// Kompakt: Google's monochrome Noto Emoji (SIL OFL 1.1, see OFL.txt), from
-// github.com/google/fonts/ofl/notoemoji. It leads the emoji fallback unless
+// Kompakt: Google's monochrome Noto Emoji 3.006 (SIL OFL 1.1, see OFL.txt), from
+// fonts.google.com, run through add-emoji-vs.py. It leads the emoji fallback unless
 // persist.sys.kompakt.emoji is "color"; see SystemFonts.
 
 prebuilt_font {

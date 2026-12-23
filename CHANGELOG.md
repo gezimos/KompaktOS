@@ -433,6 +433,12 @@ the boot and vendor images from
   the home screen no longer fades and zooms under the finger on a swipe up.
   `patches/kompakt/packages_apps_Launcher3/0008`.
 
+### Emoji
+
+- **Black and white emoji updated to Noto Emoji 3.006** (was 3.002), with the
+  emoji of Unicode 16 and 17 such as 🪾, which showed in colour before.
+  `vendor/kompakt/fonts`.
+
 ### Settings
 
 - **The search bar is spaced as the home page's, with a visible cursor.** The
