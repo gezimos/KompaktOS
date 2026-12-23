@@ -476,10 +476,9 @@ the boot and vendor images from
   apps, newest at the bottom or, with Newest at the top in its ⋮ menu, at the
   top, marked with a spark, in pages that fill the screen: a tap opens, the X
   or a sideways swipe closes, a long press opens App info, a swipe up or down
-  turns the page, and Close all apps ends the list. Controls has
-  the e-ink mode, dither pattern, invert and force black & white for the app you
-  came from, or the master mode and pattern for everywhere. Settings opens the
-  Kompakt app, SpeedGuard and the sleep screen. Only SystemUI's binding
+  turns the page. The footer has the Kompakt app, Clear all and Android's
+  Settings. The e-ink controls are a separate screen, Kompakt Control. Only
+  SystemUI's binding
   changes: `config_recentsComponentName` stays Launcher3's, so it keeps the task
   permissions the package manager grants the recents package. Kompakt app,
   Settings, Recents brings Android's back after a restart.
